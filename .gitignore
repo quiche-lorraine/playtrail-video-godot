@@ -1,0 +1,23 @@
+# Godot
+.godot/
+*.import
+export_presets.cfg.local
+
+# Build outputs
+*.o
+*.os
+*.obj
+*.pdb
+*.exp
+*.lib
+*.a
+.sconsign*.dblite
+addons/playtrail_video/bin/
+
+# Benchmark outputs
+tools/v0/results/
+
+# Editors / OS
+.vscode/
+.idea/
+.DS_Store

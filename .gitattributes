@@ -1,0 +1,10 @@
+# Normalize line endings.
+* text=auto eol=lf
+
+# The published archive must only contain addons/playtrail_video/.
+# Everything at the root is excluded, then addons/ is re-included,
+# and in it only playtrail_video/ is kept.
+/* export-ignore
+/addons -export-ignore
+/addons/* export-ignore
+/addons/playtrail_video -export-ignore
