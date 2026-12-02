@@ -56,13 +56,14 @@ V0 a écarté cette lecture : elle dépasse le budget (`docs/v0-mesures.md`). **
 
 1. L'extension crée elle-même quelques images (4 par défaut) en tuilage **linéaire**, dans une mémoire **visible par le CPU**, et les confie à Godot avec `RenderingDevice.texture_create_from_extension()`. C'est la fonction qu'utilise OpenXR ; Godot suit alors ces images comme les siennes et pose lui-même les barrières.
 2. À chaque capture, sur le thread de rendu (signal `frame_post_draw`), un **shader de calcul** lit la texture du viewport, la réduit à la taille voulue et écrit une image **NV12** (BT.709, plage limitée) dans une de ces images. Il est enregistré dans la frame de Godot par l'API `RenderingDevice` : l'extension ne soumet rien elle-même à la file du GPU.
-3. Le thread de rendu ne prend que ce coût d'enregistrement (environ 30 µs par capture), puis repart. Il n'attend jamais le GPU.
+3. Le thread de rendu ne prend que ce coût d'enregistrement (environ 20 µs par capture), puis repart. Il n'attend jamais le GPU. Le démarrage lourd (images, compilation du shader, pipeline) se fait sur un thread de construction : ces fonctions de `RenderingDevice` sont protégées par un verrou dans Godot, pas réservées au thread de rendu.
 4. Une image est sûre à lire quand Godot a attendu la barrière de la frame qui l'a écrite, soit `frame_queue_size` frames plus tard (une de plus par prudence). Un **thread à part** recopie alors l'image NV12 (1,4 Mo à 720p) en mémoire CPU, ou la passera plus tard à l'encodeur.
 
 Points connus :
 
 - Le shader de calcul ne pose pas de barrière « GPU → CPU » (Godot n'en offre pas). On s'appuie sur une mémoire « coherent » et sur l'attente de barrière de Godot ; c'est ce que font les pilotes de bureau en pratique, sans garantie formelle de la spécification. À surveiller avec la validation de synchronisation.
 - Le tuilage linéaire en image de stockage `R8` doit être supporté par le GPU ; sinon le module est indisponible.
+- La taille de sortie est fixée au démarrage. Un viewport redimensionné garde ses proportions dans la sortie, avec des bandes noires.
 - La fermeture attend que le GPU soit inactif (`vkDeviceWaitIdle`) juste avant que Godot ne le fasse lui-même, puis libère les images.
 - Si le jeu utilise un thread de rendu séparé (`rendering/driver/threads/thread_model`), tout le chemin tourne sur ce thread : le code ne suppose jamais qu'il est sur le thread principal.
 

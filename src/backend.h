@@ -5,6 +5,7 @@
 #include <functional>
 
 #include <godot_cpp/classes/file_access.hpp>
+#include <godot_cpp/variant/dictionary.hpp>
 #include <godot_cpp/variant/string.hpp>
 
 #include "settings.h"
@@ -42,6 +43,14 @@ public:
 	// Writes the last p_seconds (0 = the whole buffer) to p_file.
 	virtual bool write_clip(double p_seconds, const godot::Ref<godot::FileAccess> &p_file, ClipMetadata &r_meta,
 			godot::String &r_reason, const std::atomic<bool> &p_abort) = 0;
+
+	// Backends that capture frames get a call on the render thread after each frame.
+	virtual bool needs_render_frames() const { return false; }
+	virtual void on_render_frame() {}
+	// Extension shutdown: stop everything, release what can be released.
+	virtual void shutdown() { stop(); }
+	// Tests and measurements.
+	virtual godot::Dictionary get_debug_stats() const { return godot::Dictionary(); }
 
 	// An asynchronous failure (driver, encoder) is reported through this
 	// callback, from any thread. The recorder then disables itself.

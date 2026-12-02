@@ -28,18 +28,19 @@ func _process(_delta: float) -> bool:
 		return false
 	_frames += 1
 	if _frames == 1:
-		# Headless has no RenderingDevice: the V2 prototype must disable itself
-		# quietly (one warning, no error) instead of failing.
-		_check(_video._probe_start(30.0, 720) == ERR_UNAVAILABLE, "prototype capture refuses start() without a GPU")
+		# Headless has no RenderingDevice: the Vulkan capture is unavailable,
+		# reported once (one warning, no error), and start() refuses.
+		_video._test_use_capture_backend()
+		_check(_video.get_status() == _video.STATUS_UNAVAILABLE, "capture unavailable without a GPU")
+		_check(_video.get_status_reason().contains("RenderingDevice"), "the reason names the missing RenderingDevice")
+		_check(_video.start({"required_feature": "", "allow_in_editor": true}) == ERR_UNAVAILABLE,
+				"start() refused without a GPU")
 	if _frames < PROBE_FRAMES:
 		return false
-	var stats: Dictionary = _video._probe_get_stats()
-	_check(stats.get("failed", false), "prototype capture disabled itself without a GPU")
-	_check(not String(stats.get("failure_reason", "")).is_empty(), "the reason is reported")
+	var stats: Dictionary = _video._test_get_backend_stats()
 	_check(int(stats.get("captures", -1)) == 0, "nothing was captured")
-	_video._probe_stop()
-	_check(_video._probe_start(30.0, 720) == ERR_UNAVAILABLE and _video._probe_get_stats().get("active") == false,
-			"a disabled capture does not restart in the same session")
+	_check(_video.start({"required_feature": "", "allow_in_editor": true}) == ERR_UNAVAILABLE,
+			"still refused on a second start()")
 	_done()
 	return false
 

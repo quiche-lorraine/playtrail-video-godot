@@ -63,6 +63,8 @@ Décidé après V0 (`docs/v0-mesures.md`) : la lecture asynchrone de Godot dépa
 
 **Acceptation** : moins de 0,1 ms par frame en moyenne sur le thread principal sur la machine de référence, sous 4.6 et 4.7, y compris la frame de démarrage ; images NV12 vérifiées (comparaison avec une capture de référence) ; aucune erreur des couches de validation Vulkan.
 
+**Fait** (`docs/v4-capture-vulkan.md`) : environ 10 µs par frame en moyenne, 0,4 ms au pire démarrage compris, PSNR de 39,2 dB, aucune erreur de validation. Mesuré sans vrai GPU (llvmpipe).
+
 ## V5 — Encodeur Windows (Media Foundation)
 
 - Énumération des MFT matériels, repli sur l'encodeur logiciel de Windows.

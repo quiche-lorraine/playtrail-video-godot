@@ -18,8 +18,9 @@ extends Node3D
 ##                        discard: the callback drops the buffer immediately (lower bound)
 ##                        gpucopy: control run, GPU-only texture_copy with no readback (isolates the
 ##                        CPU-side readback cost on software GPUs, where GPU work runs on the CPU)
-##                        gpudirect: V2 prototype, direct GPU capture by the extension (NV12 compute
-##                        shader into host-visible images); its own timings come from the extension
+##                        gpudirect: direct GPU capture by the extension (NV12 compute shader into
+##                        host-visible images), through the public start()/stop() with the internal
+##                        capture-only backend; its own timings come from the extension
 ##   --encode-ms=20       how long the simulated encoder keeps a frame (handoff mode)
 ##   --phase-s=10         length of each measured phase, in seconds
 ##   --warmup-s=2         ignored seconds at the start of each phase
@@ -31,6 +32,9 @@ extends Node3D
 ##   --scene=full         full: sky, glow, shadows; light: clear colour, no post-process,
 ##                        no shadows (for slow/software GPUs, keeps fence waits out of draw_us)
 ##   --cpu-load-ms=0      busy-wait in _process to emulate game logic (identical in both phases)
+##   --resize-mid=WxH     resize the window to WxH in the middle of the last phase (letterbox check)
+##   --static=1           freeze the scene, so the captured frame can be compared with Godot's own
+##                        screenshot (PSNR written as "psnr_db" in the JSON summary, gpudirect mode)
 
 const PHASE_OFF := 0
 const PHASE_ON := 1
@@ -47,6 +51,10 @@ var out_path := "user://v0_frames.csv"
 var label := ""
 var scene_kind := "full"
 var cpu_load_ms := 0.0
+var resize_mid := Vector2i.ZERO
+var static_scene := false
+var _psnr_db := -1.0
+var _resized := false
 
 var _rd: RenderingDevice
 var _tex_rd := RID()
@@ -109,6 +117,7 @@ func _ready() -> void:
 			get_tree().quit(6)
 			return
 		_video = Engine.get_singleton("PlaytrailVideo")
+		_video._test_use_capture_backend()
 	if mode == "handoff":
 		_worker = Thread.new()
 		_worker.start(_worker_loop)
@@ -139,6 +148,10 @@ func _parse_args() -> void:
 			"label": label = kv[1]
 			"scene": scene_kind = kv[1]
 			"cpu-load-ms": cpu_load_ms = kv[1].to_float()
+			"static": static_scene = kv[1] == "1"
+			"resize-mid":
+				var wh := kv[1].split("x")
+				resize_mid = Vector2i(wh[0].to_int(), wh[1].to_int())
 
 
 func _build_scene() -> void:
@@ -190,7 +203,8 @@ func _process(delta: float) -> void:
 	_f_process_start = Time.get_ticks_usec()
 
 	# Scene workload: identical in OFF and ON phases.
-	_t += delta
+	if not static_scene:
+		_t += delta
 	_camera.position = Vector3(sin(_t * 0.2) * 30.0, 14.0, cos(_t * 0.2) * 30.0)
 	_camera.look_at(Vector3.ZERO)
 	for i in _objects.size():
@@ -204,6 +218,11 @@ func _process(delta: float) -> void:
 	_advance_phase()
 	if _finished:
 		return
+	if resize_mid != Vector2i.ZERO and not _resized and _phase_index == cycles * 2 - 1 \
+			and Time.get_ticks_usec() - _phase_started_us > int((warmup_s + phase_s / 2.0) * 1_000_000.0):
+		_resized = true
+		get_window().size = resize_mid
+		print("V0: window resized to %s" % resize_mid)
 
 	if _phase == PHASE_ON and mode != "gpudirect":
 		_capture_accum += delta
@@ -320,14 +339,16 @@ func _advance_phase() -> void:
 		return
 	_phase_index += 1
 	if mode == "gpudirect" and _phase == PHASE_ON:
-		_gpudirect_stats.append(_video._probe_get_stats())
-		_video._probe_stop()
+		_gpudirect_stats.append(_video._test_get_backend_stats())
+		_video.stop()
 	if _phase_index >= cycles * 2:
 		_finish()
 		return
 	_phase = PHASE_ON if _phase_index % 2 == 1 else PHASE_OFF
 	if mode == "gpudirect" and _phase == PHASE_ON:
-		_video._probe_start(capture_hz, 720)
+		var err: Error = _video.start({"required_feature": "", "allow_in_editor": true, "fps": int(capture_hz), "height": 720})
+		if err != OK:
+			push_error("V0: start() failed: %s (%s)" % [error_string(err), _video.get_status_reason()])
 	_phase_started_us = Time.get_ticks_usec()
 	_capture_accum = 0.0
 
@@ -343,9 +364,12 @@ func _finish() -> void:
 			img.save_png(out_path.get_base_dir().path_join("v0_gpucopy_sample.png"))
 		_rd.free_rid(_copy_dst)
 	if _video != null:
-		var img: Image = _video._probe_get_last_frame()
+		var img: Image = _video._test_get_last_frame()
 		if img != null:
 			img.save_png(out_path.get_base_dir().path_join("v2_gpudirect_sample.png"))
+			if static_scene:
+				_psnr_db = _compare_with_screenshot(img)
+				print("V0: PSNR against Godot's screenshot: %.2f dB" % _psnr_db)
 	RenderingServer.frame_post_draw.disconnect(_on_frame_post_draw)
 	if _worker:
 		_queue_mutex.lock()
@@ -387,6 +411,7 @@ func _finish() -> void:
 		"cpu_load_ms": cpu_load_ms,
 		"thread_model": ProjectSettings.get_setting("rendering/driver/threads/thread_model"),
 		"gpudirect": _gpudirect_stats,
+		"psnr_db": _psnr_db,
 	}
 	var mf := FileAccess.open(out_path.get_basename() + ".json", FileAccess.WRITE)
 	mf.store_string(JSON.stringify(meta, "  "))
@@ -408,3 +433,22 @@ func _measure_memcpy() -> float:
 		samples.append(Time.get_ticks_usec() - t0)
 	samples.sort()
 	return samples[samples.size() / 2]
+
+
+## PSNR (dB) between the captured frame (NV12 converted back to RGB) and the
+## viewport as Godot reads it, scaled to the same size. Static scene only.
+func _compare_with_screenshot(captured: Image) -> float:
+	var reference := get_viewport().get_texture().get_image()
+	reference.convert(Image.FORMAT_RGB8)
+	reference.resize(captured.get_width(), captured.get_height(), Image.INTERPOLATE_BILINEAR)
+	var a := captured.get_data()
+	var b := reference.get_data()
+	if a.size() != b.size():
+		return -1.0
+	var sum := 0.0
+	for i in range(0, a.size(), 3):
+		for c in 3:
+			var d := float(a[i + c]) - float(b[i + c])
+			sum += d * d
+	var mse := sum / float(a.size())
+	return 99.0 if mse == 0.0 else 10.0 * log(255.0 * 255.0 / mse) / log(10.0)

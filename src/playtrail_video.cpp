@@ -12,6 +12,7 @@
 #include <godot_cpp/classes/window.hpp>
 #include <godot_cpp/core/class_db.hpp>
 
+#include "capture_backend.h"
 #include "fake_backend.h"
 #include "warn_once.h"
 
@@ -35,7 +36,7 @@ PlaytrailVideo::PlaytrailVideo() {
 }
 
 void PlaytrailVideo::_install_backend(std::shared_ptr<playtrail::Backend> p_backend) {
-	backend = std::move(p_backend);
+	std::atomic_store(&backend, std::move(p_backend));
 	// Errors may come from any thread: they are handled on the main thread.
 	backend->set_error_callback([this](const String &p_reason) {
 		call_deferred("_on_backend_error", p_reason);
@@ -136,6 +137,9 @@ Error PlaytrailVideo::start(const Dictionary &p_settings) {
 		return ERR_UNAVAILABLE;
 	}
 
+	if (backend->needs_render_frames()) {
+		_connect_render_frames();
+	}
 	settings = requested;
 	output_dir_absolute = ProjectSettings::get_singleton()->globalize_path(settings.output_dir);
 	_set_status(STATUS_RECORDING, "");
@@ -238,34 +242,26 @@ void PlaytrailVideo::_test_set_paused(bool p_paused) {
 	}
 }
 
-Error PlaytrailVideo::_probe_start(double p_fps, int p_height) {
-	SceneTree *tree = Object::cast_to<SceneTree>(Engine::get_singleton()->get_main_loop());
-	if (tree == nullptr || tree->get_root() == nullptr) {
-		return ERR_UNAVAILABLE;
+void PlaytrailVideo::_test_use_capture_backend() {
+	if (status == STATUS_RECORDING || status == STATUS_PAUSED || status == STATUS_DISABLED) {
+		return;
 	}
-	if (!connected) {
-		RenderingServer::get_singleton()->connect("frame_post_draw", callable_mp(this, &PlaytrailVideo::_on_frame_post_draw));
-		connected = true;
-	}
-	playtrail::GpuCapture::Settings capture_settings;
-	capture_settings.fps = p_fps;
-	capture_settings.height = p_height;
-	return capture.start(capture_settings, tree->get_root()->get_viewport_rid()) ? OK : ERR_UNAVAILABLE;
+	auto capture_backend = std::make_shared<playtrail::CaptureOnlyBackend>();
+	capture_backend->set_keep_last_frame(true);
+	_install_backend(capture_backend);
+	_ensure_initialized();
 }
 
-void PlaytrailVideo::_probe_stop() {
-	capture.stop();
+Dictionary PlaytrailVideo::_test_get_backend_stats() const {
+	return backend ? backend->get_debug_stats() : Dictionary();
 }
 
-Dictionary PlaytrailVideo::_probe_get_stats() const {
-	return capture.get_stats();
-}
-
-Ref<Image> PlaytrailVideo::_probe_get_last_frame() const {
+Ref<Image> PlaytrailVideo::_test_get_last_frame() const {
+	auto *capture_backend = dynamic_cast<playtrail::CaptureOnlyBackend *>(backend.get());
 	PackedByteArray nv12;
 	int w = 0;
 	int h = 0;
-	if (!capture.get_last_frame(nv12, w, h)) {
+	if (capture_backend == nullptr || !capture_backend->get_last_frame(nv12, w, h)) {
 		return Ref<Image>();
 	}
 	// Debug conversion back to RGB (BT.709, limited range), on the calling thread.
@@ -280,19 +276,26 @@ Ref<Image> PlaytrailVideo::_probe_get_last_frame() const {
 			const uint8_t *uv = src + w * h + (y / 2) * w + (x / 2) * 2;
 			const double cb = (uv[0] - 128.0) * 255.0 / 224.0;
 			const double cr = (uv[1] - 128.0) * 255.0 / 224.0;
-			uint8_t *p = dst + (int64_t(y) * w + x) * 3;
-			p[0] = clamp8(luma + 1.5748 * cr);
-			p[1] = clamp8(luma - 0.1873 * cb - 0.4681 * cr);
-			p[2] = clamp8(luma + 1.8556 * cb);
+			uint8_t *px = dst + (int64_t(y) * w + x) * 3;
+			px[0] = clamp8(luma + 1.5748 * cr);
+			px[1] = clamp8(luma - 0.1873 * cb - 0.4681 * cr);
+			px[2] = clamp8(luma + 1.8556 * cb);
 		}
 	}
 	return Image::create_from_data(w, h, false, Image::FORMAT_RGB8, rgb);
 }
 
+void PlaytrailVideo::_connect_render_frames() {
+	if (!connected) {
+		RenderingServer::get_singleton()->connect("frame_post_draw", callable_mp(this, &PlaytrailVideo::_on_frame_post_draw));
+		connected = true;
+	}
+}
+
 void PlaytrailVideo::shutdown() {
 	writer.shutdown();
 	if (backend) {
-		backend->stop();
+		backend->shutdown();
 	}
 	if (connected) {
 		RenderingServer *rs = RenderingServer::get_singleton();
@@ -301,7 +304,6 @@ void PlaytrailVideo::shutdown() {
 		}
 		connected = false;
 	}
-	capture.shutdown();
 }
 
 void PlaytrailVideo::_on_frame_post_draw() {
@@ -309,14 +311,18 @@ void PlaytrailVideo::_on_frame_post_draw() {
 	// thread (deferred). RenderingDevice must only be used on the render thread.
 	RenderingServer *rs = RenderingServer::get_singleton();
 	if (rs->is_on_render_thread()) {
-		capture.on_frame_post_draw();
+		_on_render_thread_step();
 	} else {
 		rs->call_on_render_thread(callable_mp(this, &PlaytrailVideo::_on_render_thread_step));
 	}
 }
 
 void PlaytrailVideo::_on_render_thread_step() {
-	capture.on_frame_post_draw();
+	// The backend may be replaced on the main thread (tests): keep it alive here.
+	std::shared_ptr<playtrail::Backend> current = std::atomic_load(&backend);
+	if (current && current->needs_render_frames()) {
+		current->on_render_frame();
+	}
 }
 
 void PlaytrailVideo::_bind_methods() {
@@ -343,10 +349,9 @@ void PlaytrailVideo::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("_test_set_paused", "paused"), &PlaytrailVideo::_test_set_paused);
 	ClassDB::bind_method(D_METHOD("_on_backend_error", "reason"), &PlaytrailVideo::_on_backend_error);
 
-	ClassDB::bind_method(D_METHOD("_probe_start", "fps", "height"), &PlaytrailVideo::_probe_start);
-	ClassDB::bind_method(D_METHOD("_probe_stop"), &PlaytrailVideo::_probe_stop);
-	ClassDB::bind_method(D_METHOD("_probe_get_stats"), &PlaytrailVideo::_probe_get_stats);
-	ClassDB::bind_method(D_METHOD("_probe_get_last_frame"), &PlaytrailVideo::_probe_get_last_frame);
+	ClassDB::bind_method(D_METHOD("_test_use_capture_backend"), &PlaytrailVideo::_test_use_capture_backend);
+	ClassDB::bind_method(D_METHOD("_test_get_backend_stats"), &PlaytrailVideo::_test_get_backend_stats);
+	ClassDB::bind_method(D_METHOD("_test_get_last_frame"), &PlaytrailVideo::_test_get_last_frame);
 }
 
 } // namespace godot
