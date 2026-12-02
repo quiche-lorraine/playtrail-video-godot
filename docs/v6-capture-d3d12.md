@@ -52,9 +52,20 @@ RTX 5060 Ti (Direct3D 12, niveau 12_0), Ryzen 7 5800X, Windows 11, Godot 4.6.3, 
 | PSNR face à la capture de Godot (`--static=1`) | 35,8 dB |
 | **Lecture par le CPU (`ReadFromSubresource`)** | **17,2 ms par image** |
 
-Le thread de rendu tient le budget comme avec Vulkan (3,4 µs sur la même carte). Mais lire une texture d'un tas en mémoire système sur une carte dédiée est très lent : 17 ms par image sur le thread de lecture, soit la moitié d'un cœur à 30 i/s. D'où la file de copie sur les cartes dédiées, qui ramène cette lecture à une copie GPU et une lecture de mémoire en cache. **À mesurer de nouveau sur cette carte.** La CI teste les deux façons sur WARP (la file de copie y est forcée par `PLAYTRAIL_VIDEO_D3D12_READBACK=copy_queue`, réglage des builds de debug seulement).
+Le thread de rendu tient le budget comme avec Vulkan (3,4 µs sur la même carte). Mais lire une texture d'un tas en mémoire système sur une carte dédiée est très lent : 17 ms par image sur le thread de lecture, soit la moitié d'un cœur à 30 i/s. D'où la file de copie sur les cartes dédiées, qui ramène cette lecture à une copie GPU et une lecture de mémoire en cache.
+
+Même carte, même protocole, avec la file de copie (`d3d12_readback` : `copy_queue`) :
+
+| | Valeurs (trois phases) |
+|---|---|
+| **Lecture (copie GPU, attente, lecture du tampon)** | **0,28 / 0,42 / 0,26 ms par image** (p95 0,39 à 0,64 ms) |
+| Thread de rendu, moyenne par frame | 4,1 / 4,0 / 4,7 µs |
+| Thread de rendu, pire frame | 96 / 58 / 115 µs |
+| Images capturées / perdues | 357 à 360 par phase / 0 |
+| Thread principal, avec et sans capture | 1,44 contre 1,42 ms (+28 µs ± 12) |
+
+La lecture coûte 40 à 65 fois moins qu'avec le tas en mémoire système. Le thread principal reste sous le budget de 100 µs. La machine était plus chargée pendant cette mesure que pendant les précédentes : une frame sans capture y prenait 1,42 ms contre 1,15 ms, et la copie de référence de 3,7 Mo 808 µs contre 612 µs. L'écart de +28 µs n'est donc pas comparable tel quel aux mesures Vulkan. La CI teste les deux façons sur WARP (la file de copie y est forcée par `PLAYTRAIL_VIDEO_D3D12_READBACK=copy_queue`, réglage des builds de debug seulement).
 
 ## Reste à faire
 
-- **Vrai GPU.** Mesurer de nouveau la lecture avec la file de copie (`sink_mean_usec`), avec la même commande : `--rendering-driver d3d12 -- --mode=gpudirect`.
 - **Encodeur matériel** sur une vraie machine en Direct3D 12 (la démo affiche l'encodeur utilisé).
