@@ -1,0 +1,142 @@
+# Architecture
+
+Ce document décrit le module tel qu'il est prévu. Les décisions prises sont listées en fin de `docs/plan-v1.md`.
+
+## 1. Vue d'ensemble
+
+```
+ thread principal / rendu        thread encodeur             thread écriture
+ ─────────────────────────       ───────────────             ───────────────
+ viewport (GPU)
+   │ réduction 720p + RGB→NV12
+   │ (shader de calcul, GPU)
+   ▼
+ lecture asynchrone ──► pool d'images NV12 ──► encodeur H.264 ──► tampon circulaire
+ (pas d'attente)        (N emplacements fixes)  (MF / VA-API)      de paquets (30 s)
+                                                                        │ save_clip()
+                                                                        ▼
+                                                                  muxer MP4 ──► fichier .mp4
+                                                                        │
+ signal clip_saved ◄──────────── call_deferred ─────────────────────────┘
+```
+
+Trois idées guident le découpage :
+
+1. **Le thread principal ne fait que déclencher.** Il demande une copie au GPU et repart. Tout le reste (conversion, encodage, écriture) se fait ailleurs.
+2. **Le tampon circulaire garde des paquets encodés, pas des images.** 30 s à 3 Mbit/s font environ 11 Mo, contre 1,2 Go en images brutes. L'encodeur tourne donc en continu, et `save_clip()` n'a qu'à recopier les paquets déjà prêts dans un MP4.
+3. **Tout est borné.** Le pool d'images, la file vers l'encodeur, le tampon de paquets et l'espace disque ont une taille fixe. Si l'encodeur prend du retard, on **perd des images** (et on le compte), on n'attend jamais.
+
+## 2. Composants
+
+| Composant | Rôle | Thread |
+|---|---|---|
+| `PlaytrailVideo` (singleton) | API GDScript, machine d'états, réglages, garde-fous | principal |
+| `CaptureSource` | Déclenche la copie GPU et récupère les images (une implémentation par moteur de rendu) | rendu (= principal par défaut) |
+| `FramePool` | Emplacements d'images NV12 préalloués, sans allocation en régime établi | partagé, sans verrou bloquant |
+| `Encoder` | Interface H.264 ; `MediaFoundationEncoder` (Windows), `VaapiEncoder` (Linux) | encodeur |
+| `PacketRing` | Paquets H.264 horodatés, alignés sur les images clés (IDR) | encodeur → écriture |
+| `Mp4Writer` | Muxer ISO-BMFF minimal (`ftyp`, `moov`, `mdat`), écrit en `.tmp` puis renommé | écriture |
+| `PerfGuard` | Surveille les fps du jeu et le coût du module sur le thread principal ; met en pause ou désactive | principal |
+
+Le singleton est enregistré par l'extension (`Engine.register_singleton`). Le SDK le trouve par `Engine.has_singleton("PlaytrailVideo")` puis `Engine.get_singleton(...)` : aucune référence en dur, donc aucun échec de chargement quand le dossier est exclu du build.
+
+## 3. Capture
+
+### 3.1 Rendu Vulkan (Forward+ et Mobile)
+
+Le viewport racine est une texture `RenderingDevice`. Godot propose `RenderingDevice.texture_get_data_async()`, que V0 mesure. Ce que montre le code de Godot 4.6 (`RenderingDevice::_stall_for_frame`) :
+
+- la copie GPU → mémoire de transfert est enregistrée dans la frame courante ;
+- deux frames plus tard, **sur le thread de rendu**, Godot attend la barrière de la frame, puis **recopie toute l'image ligne par ligne** de la mémoire de transfert vers un `PackedByteArray` réutilisé, et appelle le callback ;
+- si le callback garde une référence au tableau, la frame suivante déclenche une **copie sur écriture** complète du tableau, toujours sur le thread de rendu.
+
+À 720p en RGBA8, cela fait au moins une copie de 3,7 Mo par image capturée sur le thread de rendu (deux si on garde le tableau). C'est ce que V0 chiffre.
+
+Deux chemins étaient possibles. **V0 a retenu le chemin B** : la lecture de Godot dépasse le budget (`docs/v0-mesures.md`). Le chemin A est gardé ici pour mémoire.
+
+
+- **Chemin A — lecture asynchrone de Godot, allégée.** Un shader de calcul réduit l'image en 720p et la convertit en NV12 sur le GPU (1,4 Mo au lieu de 3,7 Mo), puis `buffer_get_data_async()` ou `texture_get_data_async()` la ramène. Le callback recopie dans le `FramePool` (une copie de 1,4 Mo). Simple, mais la recopie de Godot reste sur le thread de rendu.
+- **Chemin B — capture directe sur le GPU.** L'extension récupère le `VkDevice`, la `VkQueue` et la `VkImage` du viewport (`RenderingDevice.get_driver_resource`), et soumet **sa propre** commande de copie vers un tampon à elle, visible par le CPU, juste après la frame (signal `frame_post_draw`). Le thread principal ne paie qu'un `vkQueueSubmit` ; c'est le thread encodeur qui attend la barrière et lit le tampon. Plus tard, la même image peut être partagée sans copie avec l'encodeur (DMA-BUF vers VA-API sous Linux, mémoire partagée Vulkan/D3D11 vers Media Foundation sous Windows). Plus de travail, et il faut connaître la disposition (« layout ») de l'image du viewport à ce moment-là, qui est un détail interne de Godot à vérifier sur 4.6 et 4.7.
+
+Dans les deux cas, la réduction de taille et la conversion de couleur se font sur le GPU : le CPU ne touche jamais aux pixels sur le thread principal.
+
+Si le jeu utilise un thread de rendu séparé (`rendering/driver/threads/thread_model`), les callbacks arrivent sur ce thread : le code ne suppose jamais qu'il est sur le thread principal.
+
+### 3.2 Rendu Compatibility (OpenGL)
+
+Lecture asynchrone classique : à la fin de la frame, sur le thread qui a le contexte GL, `glReadPixels` vers un *pixel buffer object* avec une barrière (`glFenceSync`), puis lecture du PBO deux frames plus tard, sans attente (`glClientWaitSync` avec un délai nul). La réduction en 720p se fait par un `glBlitFramebuffer` préalable. La conversion NV12 se fait sur le thread encodeur (le CPU) ou par un petit shader, selon les mesures. Ce chemin arrive après Vulkan (voir le plan).
+
+### 3.3 Taille et cadence
+
+- La taille de capture vient des réglages (720p par défaut), quelle que soit la résolution du jeu : la réduction se fait sur le GPU, en conservant le rapport largeur/hauteur (bandes noires si besoin).
+- La cadence (30 i/s par défaut) est tenue par une horloge propre au module : à 60 i/s de jeu, on capture une frame sur deux ; si le jeu tombe sous la cadence, on capture chaque frame et l'horodatage suit le temps réel.
+
+## 4. Encodage H.264
+
+Commun aux deux systèmes :
+
+- profil Main ou Constrained Baseline, débit plafonné (CBR ou VBR avec plafond, 3 Mbit/s par défaut à 720p30) ;
+- **une image clé toutes les 2 s**, pour qu'un clip puisse commencer à moins de 2 s de l'instant demandé ;
+- pas d'images B (latence et muxing plus simples) ;
+- entrée NV12.
+
+### 4.1 Windows : Media Foundation
+
+- `MFTEnumEx(MFT_CATEGORY_VIDEO_ENCODER, MFT_ENUM_FLAG_HARDWARE | MFT_ENUM_FLAG_SORTANDFILTER, …)` choisit l'encodeur matériel (NVIDIA, AMD, Intel). À défaut, l'encodeur logiciel H.264 de Microsoft, fourni par Windows : pas de dépendance ni de licence à gérer.
+- Les MFT matériels sont asynchrones (`METransformNeedInput` / `METransformHaveOutput`) : ils sont pilotés depuis le thread encodeur uniquement.
+- Les éditions « N » de Windows n'ont pas Media Foundation : le module passe alors en indisponible, avec un avertissement.
+
+### 4.2 Linux : VA-API
+
+- `libva` (MIT) est chargée **dynamiquement** (`dlopen("libva.so.2")`, `libva-drm.so.2`) : pas de dépendance au lancement, et le module passe en indisponible si elle manque.
+- Ouverture de `/dev/dri/renderD128` (puis les suivants), recherche de `VAProfileH264Main` ou `ConstrainedBaseline` avec `VAEntrypointEncSlice` ou `EncSliceLP`.
+- VA-API demande d'écrire soi-même les en-têtes H.264 (SPS, PPS, en-têtes de tranche) : un petit écrivain de flux binaire fait partie du ticket.
+- **Pas d'encodeur logiciel de secours en v1** (décision Q2) : sans VA-API, le module est indisponible. OpenH264 de Cisco reste possible après la v1.
+
+## 5. Tampon circulaire et clips
+
+- `PacketRing` garde les paquets des `buffer_seconds` dernières secondes (30 par défaut), plus une marge jusqu'à l'image clé précédente.
+- `save_clip(seconds)` fige la plage `[maintenant − seconds, maintenant]`, recule jusqu'à l'image clé précédente, copie les paquets concernés (pas les images) et confie l'écriture au thread d'écriture. Il rend **tout de suite** le chemin du fichier à venir ; `clip_saved` est émis quand le fichier est complet et renommé.
+- Mode segments : quand `segment_seconds > 0`, le thread d'écriture ferme un fichier à chaque image clé qui dépasse la durée demandée et en ouvre un autre.
+- Les noms de fichiers sont horodatés et ne contiennent aucune donnée personnelle. Le fichier est écrit en `.tmp` puis renommé : un fichier `.mp4` visible est toujours complet.
+- Espace disque plafonné (`max_disk_mb`) : au-delà, le module refuse les nouveaux clips (et le signale), il n'efface jamais un clip pas encore envoyé. Au démarrage, il supprime les `.tmp` orphelins.
+
+Le muxer MP4 est écrit dans le dépôt (quelques centaines de lignes : `ftyp`, `moov` avec `avcC`, `mdat`). Alternative : `minimp4` (CC0), à décider au ticket correspondant.
+
+## 6. Garde-fous
+
+### 6.1 Erreurs
+
+- Chaque point d'entrée public et chaque callback est enveloppé : une erreur fait passer le module à l'état `DISABLED` avec une raison, émet `status_changed`, et un **unique** `push_warning("PlaytrailVideo: …")`.
+- Le module est compilé sans exceptions C++ qui traversent l'API (les appels COM et libva sont vérifiés un par un).
+- Aucune erreur ne passe par `ERR_PRINT` / `push_error` : un playtest ne doit pas remplir les journaux d'erreurs du studio, ni les erreurs captées par le SDK.
+
+### 6.2 Performances
+
+- `PerfGuard` mesure à chaque frame le temps passé par le module sur le thread principal (et le thread de rendu). Si la moyenne glissante dépasse le budget (0,1 ms), il réduit la cadence, puis désactive.
+- Il surveille aussi les fps du jeu. Si elles passent sous un seuil (par défaut 90 % de la cible ou moins de 30 i/s) pendant plusieurs secondes, il **arrête la capture** pour ne pas fausser les mesures du playtest. Il la reprend quand le jeu revient à la normale ; après trois arrêts dans la session, il s'arrête pour de bon (décision Q4). Les arrêts sont comptés et visibles dans les métadonnées du clip.
+
+### 6.3 Fermeture
+
+- `stop()` et la fermeture du jeu posent un drapeau d'arrêt et réveillent les threads ; on attend au plus quelques millisecondes.
+- Un clip en cours d'écriture est abandonné (le `.tmp` sera supprimé au prochain lancement).
+- Si un thread reste bloqué dans un pilote, il est détaché, et la bibliothèque est épinglée en mémoire (`GetModuleHandleEx(GET_MODULE_HANDLE_EX_FLAG_PIN)` sous Windows, `RTLD_NODELETE` sous Linux) pour que son code ne soit pas déchargé sous ses pieds.
+
+## 7. Activation et confidentialité
+
+Le module est générique : il ne connaît ni Playtrail, ni les sessions, ni le consentement. Les trois conditions d'activation sont vérifiées par **le SDK**, qui n'appelle `start()` que si elles sont réunies. Le module ajoute deux protections par défaut (décision Q3) :
+
+- il refuse de démarrer si l'étiquette de fonctionnalité `playtest` est absente (`OS.has_feature`), sauf si le jeu le désactive explicitement dans les réglages (`required_feature = ""`) pour un usage hors playtest ;
+- il refuse de démarrer dans l'éditeur, sauf réglage explicite.
+
+## 8. Compilation et versions
+
+- `godot-cpp` en sous-module, compilé contre l'API de **Godot 4.6** (la plus ancienne supportée) ; le `.gdextension` déclare `compatibility_minimum = "4.6"`. La CI charge l'extension dans 4.6 et 4.7.
+- SCons, comme godot-cpp. Cibles : `windows.x86_64` (MSVC) et `linux.x86_64` (GCC, glibc ancienne pour la compatibilité).
+- Bibliothèques livrées dans `addons/playtrail_video/bin/`, en `template_debug` et `template_release`.
+
+## 9. Ce qui reste hors du module
+
+- L'envoi des fichiers, les nouvelles tentatives et l'effacement après envoi : le SDK, par sa file sur disque.
+- Le rattachement du clip à la session et au testeur : le SDK et la plateforme (proposition dans `docs/propositions/contrat-video.md`).
+- Le son.
