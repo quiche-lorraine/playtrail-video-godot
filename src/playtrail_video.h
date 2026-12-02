@@ -68,6 +68,7 @@ private:
 	void _install_backend(std::shared_ptr<playtrail::Backend> p_backend);
 	void _connect_render_frames();
 	void _on_process_frame();
+	playtrail::ClipWriter::Job _make_job(const String &p_reason);
 	double _fps_threshold() const;
 	void _on_frame_post_draw();
 	void _on_render_thread_step();
@@ -101,6 +102,7 @@ private:
 		int rate_reductions = 0;
 	} guard;
 	bool paused_by_guard = false;
+	int64_t next_segment_usec = 0;
 };
 
 } // namespace godot

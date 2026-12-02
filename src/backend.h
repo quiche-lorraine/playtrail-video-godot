@@ -44,6 +44,15 @@ public:
 	virtual bool write_clip(double p_seconds, const godot::Ref<godot::FileAccess> &p_file, ClipMetadata &r_meta,
 			godot::String &r_reason, const std::atomic<bool> &p_abort) = 0;
 
+	// Segments (writer thread): writes the complete GOPs encoded since the
+	// previous segment. Returns false with an empty r_reason when there is
+	// nothing new yet (not an error, nothing is reported).
+	virtual bool write_segment(const godot::Ref<godot::FileAccess> &p_file, ClipMetadata &r_meta, godot::String &r_reason,
+			const std::atomic<bool> &p_abort) {
+		r_reason = "segments are not supported by this backend";
+		return false;
+	}
+
 	// Backends that capture frames get a call on the render thread after each frame.
 	virtual bool needs_render_frames() const { return false; }
 	virtual void on_render_frame() {}

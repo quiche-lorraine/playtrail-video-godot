@@ -140,12 +140,17 @@ void ClipWriter::_process(Shared &p_shared, const Job &p_job) {
 	}
 	ClipMetadata meta;
 	String reason;
-	const bool ok = p_job.backend && p_job.backend->write_clip(p_job.seconds, file, meta, reason, p_shared.abort_current);
+	const bool ok = p_job.backend &&
+			(p_job.segment ? p_job.backend->write_segment(file, meta, reason, p_shared.abort_current)
+						   : p_job.backend->write_clip(p_job.seconds, file, meta, reason, p_shared.abort_current));
 	const int64_t bytes = ok ? int64_t(file->get_position()) : 0;
 	file->close();
 	file.unref();
 	if (!ok || p_shared.abort_current.load()) {
 		DirAccess::remove_absolute(temporary);
+		if (p_job.segment && reason.is_empty() && !p_shared.abort_current.load()) {
+			return; // no new segment yet: nothing to report
+		}
 		fail(reason.is_empty() ? String("stopped") : reason);
 		return;
 	}

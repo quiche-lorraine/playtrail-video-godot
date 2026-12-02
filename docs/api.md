@@ -68,7 +68,7 @@ Toutes les clés sont facultatives ; une valeur hors bornes est ramenée aux bor
 | `fps` | 30 | 10–60 | Cadence de capture. |
 | `max_bitrate_kbps` | 3000 | 500–8000 | Débit plafond. |
 | `buffer_seconds` | 30 | 5–120 | Durée gardée en mémoire. |
-| `segment_seconds` | 0 | 0 ou 2–60 | Mode segments (0 = désactivé). |
+| `segment_seconds` | 0 | 0 ou 2–60 | Mode segments (0 = désactivé) : un fichier toutes les `segment_seconds` secondes, contigu au précédent, annoncé par `clip_saved` avec `reason` = `"segment"`. Les clips de `save_clip()` restent possibles en même temps. |
 | `output_dir` | `user://playtrail_video` | — | Dossier des clips. |
 | `max_disk_mb` | 500 | 50–5000 | Au-delà, `save_clip` échoue (`clip_failed`). |
 | `min_game_fps` | 0 (auto) | 0–240 | Seuil de chute de fps ; 0 = 90 % de la cadence cible du jeu (`Engine.max_fps`, sinon la fréquence de l'écran, sinon 60), au moins 30 quand la cible dépasse 33 i/s. Sous le seuil pendant 3 s : pause ; au-dessus pendant 5 s : reprise ; à la quatrième chute de la session : `DISABLED`. |
@@ -109,6 +109,7 @@ func _on_feedback_submitted(feedback_id: String) -> void:
 - **V3** : l'API, la machine d'états, les réglages, les protections et l'écriture asynchrone des clips sont en place et testés (`tests/test_api.gd`) avec un backend factice réservé aux tests. Sans encodeur, le module répond `STATUS_UNAVAILABLE` (« no H.264 encoder in this version of the module ») et `start()` renvoie `ERR_UNAVAILABLE`.
 - **V4** : capture Vulkan. **V7** : tampon circulaire et vrais fichiers MP4 (vérifiés avec un encodeur de test).
 - **V5, V6, V8** : encodeurs Media Foundation et VA-API, capture Direct3D 12. Tant qu'il n'y a pas d'encodeur, le module reste `UNAVAILABLE`.
+- **V10** : mode segments.
 - **V9** : l'état `PAUSED` est piloté par le garde-fou de performance (chute des fps du jeu, coût du module), et la fermeture n'attend jamais plus de 200 ms un thread du module.
 - Un seul avertissement par session, quel que soit le nombre de problèmes : la raison reste lisible par `get_status_reason()`.
 - Les noms de fichiers : `clip_<AAAAMMJJ-HHMMSS UTC>_<4 chiffres hexadécimaux de session><numéro>_<reason>.mp4`.

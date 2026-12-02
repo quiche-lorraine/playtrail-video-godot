@@ -30,6 +30,7 @@ public:
 		godot::String reason;
 		double seconds = 0.0;
 		int64_t max_disk_bytes = 0;
+		bool segment = false; // segment mode: the GOPs encoded since the previous segment
 	};
 
 	ClipWriter() = default;

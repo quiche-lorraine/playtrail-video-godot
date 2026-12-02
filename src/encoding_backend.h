@@ -98,6 +98,8 @@ public:
 	void set_paused(bool p_paused) override { source->set_paused(p_paused); }
 	bool write_clip(double p_seconds, const godot::Ref<godot::FileAccess> &p_file, ClipMetadata &r_meta, godot::String &r_reason,
 			const std::atomic<bool> &p_abort) override;
+	bool write_segment(const godot::Ref<godot::FileAccess> &p_file, ClipMetadata &r_meta, godot::String &r_reason,
+			const std::atomic<bool> &p_abort) override;
 
 	bool needs_render_frames() const override { return source->needs_render_frames(); }
 	void on_render_frame() override { source->on_render_frame(); }
@@ -108,6 +110,8 @@ public:
 
 private:
 	void _on_frame(const uint8_t *p_data, size_t p_row_pitch, int p_width, int p_height, int64_t p_capture_usec);
+	bool _write_snapshot(const PacketRing::Snapshot &p_snapshot, const godot::Ref<godot::FileAccess> &p_file, ClipMetadata &r_meta,
+			godot::String &r_reason, const std::atomic<bool> &p_abort);
 
 	std::unique_ptr<FrameSource> source;
 	std::unique_ptr<Encoder> encoder;
@@ -126,6 +130,8 @@ private:
 	std::atomic<int> height{ 0 };
 	// Capture times are on the steady clock; the API speaks Time.get_ticks_msec().
 	std::atomic<int64_t> ticks_offset_usec{ 0 };
+	// Segments: start of the next one (writer thread, reset by start()).
+	std::atomic<int64_t> segment_cursor_usec{ 0 };
 };
 
 } // namespace playtrail

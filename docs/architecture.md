@@ -110,7 +110,11 @@ Commun aux deux systèmes :
 
 - `PacketRing` garde les paquets des `buffer_seconds` dernières secondes (30 par défaut), plus une marge jusqu'à l'image clé précédente.
 - `save_clip(seconds)` fige la plage `[maintenant − seconds, maintenant]`, recule jusqu'à l'image clé précédente, copie les paquets concernés (pas les images) et confie l'écriture au thread d'écriture. Il rend **tout de suite** le chemin du fichier à venir ; `clip_saved` est émis quand le fichier est complet et renommé.
-- Mode segments : quand `segment_seconds > 0`, le thread d'écriture ferme un fichier à chaque image clé qui dépasse la durée demandée et en ouvre un autre.
+- **Mode segments** : quand `segment_seconds > 0`, toutes les `segment_seconds` secondes, le module écrit un fichier avec les groupes d'images **complets** encodés depuis le segment précédent, et émet `clip_saved` (avec `reason` = `"segment"`).
+  - Les segments sont contigus, sans recouvrement : chacun commence sur l'image clé où le précédent s'est arrêté, et sa dernière image dure jusqu'à cette image clé.
+  - Le premier segment peut être plus court (un seul groupe d'images complet à la première échéance).
+  - À l'arrêt ou à la fermeture, le segment en cours (au plus `segment_seconds` + 2 s) est perdu : on n'attend pas l'encodeur.
+  - Le tampon garde alors au moins deux segments plus 4 s, pour qu'un thread d'écriture en retard ne perde rien.
 - Les noms de fichiers sont horodatés et ne contiennent aucune donnée personnelle. Le fichier est écrit en `.tmp` puis renommé : un fichier `.mp4` visible est toujours complet.
 - Espace disque plafonné (`max_disk_mb`) : au-delà, le module refuse les nouveaux clips (et le signale), il n'efface jamais un clip pas encore envoyé. Au démarrage, il supprime les `.tmp` orphelins.
 

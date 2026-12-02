@@ -19,6 +19,7 @@ public:
 		ParameterSets sets;
 		std::vector<std::shared_ptr<EncodedSample>> samples;
 		int64_t dropped_frames = 0;
+		int64_t end_pts_usec = 0; // segments: pts of the key frame that follows
 	};
 
 	void configure(int64_t p_window_usec, size_t p_max_bytes);
@@ -28,6 +29,10 @@ public:
 	// The samples of the last p_seconds (0 = everything), from the key frame at
 	// or before the wanted start. Empty if there is no key frame yet.
 	Snapshot snapshot(double p_seconds) const;
+	// Segments: the complete GOPs from the first key frame at or after
+	// p_cursor_usec (or the oldest one if the cursor was evicted) up to, not
+	// including, the last key frame. Empty if no GOP is complete yet.
+	Snapshot snapshot_gops_from(int64_t p_cursor_usec) const;
 	size_t bytes() const;
 
 private:
@@ -48,6 +53,8 @@ class Mp4Writer {
 public:
 	// The whole file, built in memory: a clip is a few megabytes. The caller
 	// writes it to disk by chunks.
+	// The last frame lasts until p_snapshot.end_pts_usec when it is set
+	// (segments, so that they join exactly), one nominal period otherwise.
 	static bool build(const PacketRing::Snapshot &p_snapshot, int p_width, int p_height, int p_fps, std::vector<uint8_t> &r_file,
 			double &r_duration);
 };

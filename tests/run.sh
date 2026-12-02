@@ -42,7 +42,11 @@ run "$ROOT" res://tests/test_clips.gd
 check_single_warning
 # Each clip must be a valid H.264 MP4 that decodes without error, with the
 # duration the module reported (ffprobe and ffmpeg are test tools only).
-if command -v ffprobe >/dev/null && command -v ffmpeg >/dev/null; then
+check_clips() {
+  if ! command -v ffprobe >/dev/null || ! command -v ffmpeg >/dev/null; then
+    echo "skip - ffprobe/ffmpeg not installed, clip files not checked"
+    return
+  fi
   while read -r _ duration clip; do
     probe="$(ffprobe -v error -select_streams v:0 -show_entries stream=codec_name,width,height \
       -show_entries format=duration -of default=noprint_wrappers=1 "$clip" 2>&1 </dev/null)" || true
@@ -57,9 +61,13 @@ if command -v ffprobe >/dev/null && command -v ffmpeg >/dev/null; then
     fi
     rm -f "$clip"
   done < <(grep '^CLIP ' <<<"$LAST_OUT")
-else
-  echo "skip - ffprobe/ffmpeg not installed, clip files not checked"
-fi
+}
+check_clips
+
+echo "-- segments"
+run "$ROOT" res://tests/test_segments.gd
+check_single_warning
+check_clips
 
 echo "-- performance guard"
 run "$ROOT" res://tests/test_guard.gd

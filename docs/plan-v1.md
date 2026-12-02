@@ -113,6 +113,8 @@ Ajouté le 2 décembre 2026 (Q5) : depuis Godot 4.6, les nouveaux projets Window
 
 - `segment_seconds` : fichiers successifs coupés sur les IDR, avec `clip_saved` pour chacun.
 
+**Fait** : `tests/test_segments.gd`. Avec des segments de 4 s sur 13 s d'enregistrement, on obtient trois fichiers (2 s, puis environ 4 s, puis environ 4 s), contigus à 1 ms près, valides et décodés sans erreur par `ffprobe` et `ffmpeg`, sur 4.6.3 et 4.7.2.
+
 ## V11 — Capture Compatibility (OpenGL)
 
 - PBO + `glFenceSync`, réduction par `glBlitFramebuffer`, conversion NV12.

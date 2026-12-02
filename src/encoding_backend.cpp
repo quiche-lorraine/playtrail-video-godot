@@ -122,7 +122,11 @@ bool EncodingBackend::start(const RecorderSettings &p_settings, String &r_reason
 	// A GOP every 2 s: keep the window plus one GOP, and cap memory at twice
 	// what the bitrate cap allows (generous for the test encoder too).
 	const size_t expected = size_t(p_settings.max_bitrate_kbps) * 1000 / 8 * size_t(p_settings.buffer_seconds + 2);
-	ring.configure(int64_t(p_settings.buffer_seconds) * 1000000, std::max<size_t>(expected * 2, 64 * 1024 * 1024));
+	// In segment mode, the ring must also hold a whole segment and the GOP
+	// being written, even if the writer is a little late.
+	const int64_t window_seconds = std::max<int64_t>(p_settings.buffer_seconds, int64_t(p_settings.segment_seconds) * 2 + 4);
+	ring.configure(window_seconds * 1000000, std::max<size_t>(expected * 2, 64 * 1024 * 1024));
+	segment_cursor_usec = 0;
 	ring.clear();
 	encoder_open = false;
 	encoder_failed = false;
@@ -184,6 +188,25 @@ bool EncodingBackend::write_clip(double p_seconds, const Ref<FileAccess> &p_file
 		r_reason = "nothing recorded yet";
 		return false;
 	}
+	return _write_snapshot(snapshot, p_file, r_meta, r_reason, p_abort);
+}
+
+bool EncodingBackend::write_segment(const Ref<FileAccess> &p_file, ClipMetadata &r_meta, String &r_reason,
+		const std::atomic<bool> &p_abort) {
+	const PacketRing::Snapshot snapshot = ring.snapshot_gops_from(segment_cursor_usec.load());
+	if (snapshot.samples.empty()) {
+		r_reason = ""; // nothing new yet: not an error
+		return false;
+	}
+	if (!_write_snapshot(snapshot, p_file, r_meta, r_reason, p_abort)) {
+		return false;
+	}
+	segment_cursor_usec = snapshot.end_pts_usec; // the next segment starts on that key frame
+	return true;
+}
+
+bool EncodingBackend::_write_snapshot(const PacketRing::Snapshot &snapshot, const Ref<FileAccess> &p_file, ClipMetadata &r_meta,
+		String &r_reason, const std::atomic<bool> &p_abort) {
 	std::vector<uint8_t> file;
 	double duration = 0.0;
 	if (!Mp4Writer::build(snapshot, width, height, settings.fps, file, duration)) {

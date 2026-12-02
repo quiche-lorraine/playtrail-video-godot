@@ -24,6 +24,7 @@ Le script vérifie, dans l'ordre :
 - l'extension dans le projet ;
 - l'API (backend factice) ;
 - les clips MP4 (encodeur de test et images de synthèse) ;
+- le mode segments (fichiers contigus) ;
 - le garde-fou de performance (chute de fps simulée) ;
 - la fermeture pendant l'écriture d'un clip (moins de 1,5 s entre `quit()` et la fin du processus) ;
 - qu'un projet **sans** `addons/playtrail_video/` démarre sans erreur. Il échoue au moindre `ERROR` dans la sortie et à plus d'un avertissement par session.

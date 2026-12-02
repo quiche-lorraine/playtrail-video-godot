@@ -169,6 +169,7 @@ Error PlaytrailVideo::start(const Dictionary &p_settings) {
 	guard.recover_seconds = recover;
 	guard.cost_seconds = cost;
 	paused_by_guard = false;
+	next_segment_usec = 0;
 	settings = requested;
 	output_dir_absolute = ProjectSettings::get_singleton()->globalize_path(settings.output_dir);
 	_set_status(STATUS_RECORDING, "");
@@ -190,7 +191,15 @@ String PlaytrailVideo::save_clip(double p_seconds, const String &p_reason) {
 	if (status != STATUS_RECORDING && status != STATUS_PAUSED) {
 		return String();
 	}
-	const String reason = sanitize_reason(p_reason);
+	playtrail::ClipWriter::Job job = _make_job(sanitize_reason(p_reason));
+	job.seconds = std::clamp(p_seconds, 0.0, double(settings.buffer_seconds));
+	const String path = job.path;
+	writer.enqueue(std::move(job));
+	return path;
+}
+
+playtrail::ClipWriter::Job PlaytrailVideo::_make_job(const String &p_reason) {
+	const String reason = p_reason;
 	const Dictionary now = Time::get_singleton()->get_datetime_dict_from_system(true);
 	const String stamp = String::num_int64(int64_t(now["year"])).pad_zeros(4) +
 			String::num_int64(int64_t(now["month"])).pad_zeros(2) +
@@ -209,11 +218,8 @@ String PlaytrailVideo::save_clip(double p_seconds, const String &p_reason) {
 	job.directory = output_dir_absolute;
 	job.path = output_dir_absolute.path_join(name);
 	job.reason = reason;
-	job.seconds = std::clamp(p_seconds, 0.0, double(settings.buffer_seconds));
 	job.max_disk_bytes = int64_t(settings.max_disk_mb) * 1024 * 1024;
-	const String path = job.path;
-	writer.enqueue(std::move(job));
-	return path;
+	return job;
 }
 
 Dictionary PlaytrailVideo::get_settings() const {
@@ -284,6 +290,20 @@ void PlaytrailVideo::_on_process_frame() {
 		return;
 	}
 	const int64_t now = int64_t(Time::get_singleton()->get_ticks_usec());
+
+	// Segment mode: ask for the GOPs encoded since the previous segment.
+	if (settings.segment_seconds > 0) {
+		const int64_t period = int64_t(settings.segment_seconds) * 1000000;
+		if (next_segment_usec == 0) {
+			next_segment_usec = now + period;
+		} else if (now >= next_segment_usec) {
+			next_segment_usec = std::max(next_segment_usec + period, now + period / 2);
+			playtrail::ClipWriter::Job job = _make_job("segment");
+			job.segment = true;
+			writer.enqueue(std::move(job));
+		}
+	}
+
 	if (guard.bucket_start_usec == 0) {
 		guard.bucket_start_usec = now;
 		guard.bucket_frames = 0;

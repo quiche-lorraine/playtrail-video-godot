@@ -87,6 +87,35 @@ PacketRing::Snapshot PacketRing::snapshot(double p_seconds) const {
 	return snap;
 }
 
+PacketRing::Snapshot PacketRing::snapshot_gops_from(int64_t p_cursor_usec) const {
+	std::lock_guard<std::mutex> lock(mutex);
+	Snapshot snap;
+	if (samples.empty() || !sets.valid()) {
+		return snap;
+	}
+	size_t first = SIZE_MAX;
+	size_t last_key = 0;
+	for (size_t i = 0; i < samples.size(); i++) {
+		if (!samples[i]->keyframe) {
+			continue;
+		}
+		if (first == SIZE_MAX && samples[i]->pts_usec >= p_cursor_usec) {
+			first = i;
+		}
+		last_key = i;
+	}
+	if (first == SIZE_MAX || last_key <= first) {
+		return snap; // no complete GOP after the cursor yet
+	}
+	snap.sets = sets;
+	snap.samples.assign(samples.begin() + int64_t(first), samples.begin() + int64_t(last_key));
+	snap.end_pts_usec = samples[last_key]->pts_usec;
+	const int64_t begin = snap.samples.front()->pts_usec;
+	const int64_t end = snap.end_pts_usec;
+	snap.dropped_frames = int64_t(std::count_if(dropped_at.begin(), dropped_at.end(), [=](int64_t t) { return t >= begin && t < end; }));
+	return snap;
+}
+
 size_t PacketRing::bytes() const {
 	std::lock_guard<std::mutex> lock(mutex);
 	return total_bytes;
@@ -307,8 +336,9 @@ bool Mp4Writer::build(const PacketRing::Snapshot &p_snapshot, int p_width, int p
 	uint64_t media_duration = 0;
 	for (size_t i = 0; i < n; i++) {
 		uint32_t d = nominal;
-		if (i + 1 < n) {
-			const int64_t usec = p_snapshot.samples[i + 1]->pts_usec - p_snapshot.samples[i]->pts_usec;
+		const int64_t next = i + 1 < n ? p_snapshot.samples[i + 1]->pts_usec : p_snapshot.end_pts_usec;
+		if (next > p_snapshot.samples[i]->pts_usec) {
+			const int64_t usec = next - p_snapshot.samples[i]->pts_usec;
 			d = uint32_t(std::max<int64_t>(1, usec * MEDIA_TIMESCALE / 1000000));
 		}
 		deltas[i] = d;
