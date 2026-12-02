@@ -85,6 +85,52 @@ private:
 	GlCapture capture;
 };
 
+// The game's main viewport, with whichever renderer the game uses.
+class AutoFrameSource : public FrameSource {
+public:
+	bool is_available(godot::String &r_reason) override;
+	bool start(const RecorderSettings &p_settings, FrameSink p_sink, FailureCallback p_on_failure, godot::String &r_reason) override;
+	void stop() override {
+		if (active) {
+			active->stop();
+		}
+	}
+	void set_paused(bool p_paused) override {
+		if (active) {
+			active->set_paused(p_paused);
+		}
+	}
+	bool needs_render_frames() const override { return true; }
+	void on_render_frame() override {
+		if (active) {
+			active->on_render_frame();
+		}
+	}
+	bool shutdown() override { return active ? active->shutdown() : true; }
+	godot::Dictionary get_stats() const override { return active ? active->get_stats() : godot::Dictionary(); }
+	uint64_t dropped_count() const override { return active ? active->dropped_count() : 0; }
+	bool take_cost(int64_t &r_sum_nsec, int64_t &r_frames) override {
+		if (active) {
+			return active->take_cost(r_sum_nsec, r_frames);
+		}
+		r_sum_nsec = 0;
+		r_frames = 0;
+		return false;
+	}
+	void halve_rate() override {
+		if (active) {
+			active->halve_rate();
+		}
+	}
+
+private:
+	FrameSource *_pick(godot::String &r_reason);
+
+	VulkanFrameSource vulkan;
+	GlFrameSource opengl;
+	FrameSource *active = nullptr;
+};
+
 #ifdef DEBUG_ENABLED
 // Test source: a moving test pattern generated on its own thread, at the
 // requested rate and size (16:9). Used by the headless tests only.
@@ -117,7 +163,7 @@ public:
 	EncodingBackend(std::unique_ptr<FrameSource> p_source, std::unique_ptr<Encoder> p_encoder);
 
 	godot::String file_extension() const override { return "mp4"; }
-	bool is_available(godot::String &r_reason) override { return source->is_available(r_reason); }
+	bool is_available(godot::String &r_reason) override { return source->is_available(r_reason) && encoder->is_available(r_reason); }
 	bool start(const RecorderSettings &p_settings, godot::String &r_reason) override;
 	void stop() override { source->stop(); }
 	void set_paused(bool p_paused) override { source->set_paused(p_paused); }
@@ -147,7 +193,7 @@ private:
 	bool encoder_open = false;
 	bool encoder_failed = false;
 	ParameterSets sets;
-	std::vector<uint8_t> annex_b;
+	std::vector<Encoder::Output> outputs;
 	uint64_t dropped_seen = 0;
 	DurationHistogram encode_time;
 	std::atomic<uint64_t> encoded_frames{ 0 };

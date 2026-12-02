@@ -19,13 +19,26 @@ public:
 		int keyframe_interval_msec = 2000;
 	};
 
+	// One encoded picture. A hardware encoder may return it a few frames after
+	// its input: it keeps the capture time it was given.
+	struct Output {
+		std::vector<uint8_t> annex_b; // SPS and PPS before each key frame
+		int64_t pts_usec = 0;
+		bool keyframe = false;
+	};
+
 	virtual ~Encoder() = default;
 	virtual godot::String name() const = 0;
+	// Cheap check, any thread: is this encoder present on the machine?
+	virtual bool is_available(godot::String &r_reason) {
+		r_reason = "";
+		return true;
+	}
 	virtual bool open(const Config &p_config, godot::String &r_error) = 0;
-	// Encodes one frame. r_annex_b receives zero or one access unit in Annex B
-	// form (SPS and PPS before each key frame); r_keyframe tells whether it is one.
-	virtual bool encode(const uint8_t *p_nv12, size_t p_row_pitch, int64_t p_pts_usec, std::vector<uint8_t> &r_annex_b,
-			bool &r_keyframe, godot::String &r_error) = 0;
+	// Encodes one frame; appends to r_outputs the pictures that came out (zero,
+	// one or more). Never blocks waiting for the encoder.
+	virtual bool encode(const uint8_t *p_nv12, size_t p_row_pitch, int64_t p_pts_usec, std::vector<Output> &r_outputs,
+			godot::String &r_error) = 0;
 	virtual void close() = 0;
 };
 
@@ -39,8 +52,8 @@ class PcmTestEncoder : public Encoder {
 public:
 	godot::String name() const override { return "pcm_test"; }
 	bool open(const Config &p_config, godot::String &r_error) override;
-	bool encode(const uint8_t *p_nv12, size_t p_row_pitch, int64_t p_pts_usec, std::vector<uint8_t> &r_annex_b,
-			bool &r_keyframe, godot::String &r_error) override;
+	bool encode(const uint8_t *p_nv12, size_t p_row_pitch, int64_t p_pts_usec, std::vector<Output> &r_outputs,
+			godot::String &r_error) override;
 	void close() override {}
 
 private:

@@ -16,6 +16,7 @@
 #include <godot_cpp/core/object.hpp>
 
 #include "encoding_backend.h"
+#include "mf_encoder.h"
 
 #ifdef DEBUG_ENABLED
 // Test-only backends: compiled in template_debug builds only.
@@ -48,7 +49,17 @@ PlaytrailVideo::PlaytrailVideo() {
 					self->call_deferred("emit_signal", "clip_failed", p_path, p_reason);
 				}
 			});
-	_install_backend(std::make_shared<playtrail::NullBackend>());
+	_install_backend(_make_default_backend());
+}
+
+std::shared_ptr<playtrail::Backend> PlaytrailVideo::_make_default_backend() {
+#ifdef _WIN32
+	// Windows: the game's renderer, Media Foundation's H.264 encoder.
+	return std::make_shared<playtrail::EncodingBackend>(std::make_unique<playtrail::AutoFrameSource>(), std::make_unique<playtrail::MfEncoder>());
+#else
+	// Linux: no encoder until VA-API (ticket V8).
+	return std::make_shared<playtrail::NullBackend>();
+#endif
 }
 
 void PlaytrailVideo::_install_backend(std::shared_ptr<playtrail::Backend> p_backend) {
@@ -423,6 +434,36 @@ void PlaytrailVideo::_test_use_test_encoder(const String &p_source) {
 	_install_backend(std::make_shared<playtrail::EncodingBackend>(std::move(source), std::make_unique<playtrail::PcmTestEncoder>()));
 	_ensure_initialized();
 }
+
+#ifdef DEBUG_ENABLED
+void PlaytrailVideo::_test_use_pipeline(const String &p_source, const String &p_encoder) {
+	// Like _test_use_test_encoder(), with a real encoder: "mf" (Windows).
+	if (status == STATUS_RECORDING || status == STATUS_PAUSED || status == STATUS_DISABLED) {
+		return;
+	}
+	std::unique_ptr<playtrail::FrameSource> source;
+	if (p_source == "vulkan") {
+		source = std::make_unique<playtrail::VulkanFrameSource>();
+	} else if (p_source == "opengl") {
+		source = std::make_unique<playtrail::GlFrameSource>();
+	} else if (p_source == "auto") {
+		source = std::make_unique<playtrail::AutoFrameSource>();
+	} else {
+		source = std::make_unique<playtrail::SyntheticFrameSource>();
+	}
+	std::unique_ptr<playtrail::Encoder> encoder;
+#ifdef _WIN32
+	if (p_encoder == "mf") {
+		encoder = std::make_unique<playtrail::MfEncoder>();
+	}
+#endif
+	if (!encoder) {
+		encoder = std::make_unique<playtrail::PcmTestEncoder>();
+	}
+	_install_backend(std::make_shared<playtrail::EncodingBackend>(std::move(source), std::move(encoder)));
+	_ensure_initialized();
+}
+#endif // DEBUG_ENABLED
 #endif // DEBUG_ENABLED
 
 #ifdef DEBUG_ENABLED
@@ -542,6 +583,7 @@ void PlaytrailVideo::_bind_methods() {
 #ifdef DEBUG_ENABLED
 	ClassDB::bind_method(D_METHOD("_test_use_capture_backend"), &PlaytrailVideo::_test_use_capture_backend);
 	ClassDB::bind_method(D_METHOD("_test_use_test_encoder", "source"), &PlaytrailVideo::_test_use_test_encoder);
+	ClassDB::bind_method(D_METHOD("_test_use_pipeline", "source", "encoder"), &PlaytrailVideo::_test_use_pipeline);
 	ClassDB::bind_method(D_METHOD("_test_get_backend_stats"), &PlaytrailVideo::_test_get_backend_stats);
 	ClassDB::bind_method(D_METHOD("_test_get_last_frame"), &PlaytrailVideo::_test_get_last_frame);
 #endif // DEBUG_ENABLED

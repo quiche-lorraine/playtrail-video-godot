@@ -11,8 +11,10 @@ on:
 permissions:
   contents: read
 
+# A pull request opened as a draft and marked ready at once fires two runs;
+# the draft one is skipped and must not cancel the ready one.
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ci-${{ github.ref }}-${{ github.event.pull_request.draft && 'draft' || 'ready' }}
   cancel-in-progress: true
 
 jobs:
@@ -111,6 +113,60 @@ jobs:
 
       - name: Run tests
         run: tests/run.sh "$GODOT_BIN"
+
+  # The Media Foundation encoder (V5), on a Windows runner: Windows' own
+  # software H.264 encoder (no GPU there). Hardware encoders are checked by hand.
+  tests-windows:
+    name: Windows encoder (Godot ${{ matrix.godot }})
+    needs: build
+    runs-on: windows-2025
+    strategy:
+      fail-fast: false
+      matrix:
+        godot: ["4.6.3", "4.7.2"]
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/download-artifact@v7
+        with:
+          name: lib-windows-template_debug
+          path: addons/playtrail_video/bin/
+
+      - name: Media Foundation on this runner
+        run: ls -la /c/Windows/System32/mfplat.dll /c/Windows/System32/mfh264enc.dll || true
+
+      - name: Download Godot
+        run: |
+          curl -sSfL -o godot.zip "https://github.com/godotengine/godot/releases/download/${{ matrix.godot }}-stable/Godot_v${{ matrix.godot }}-stable_win64.exe.zip"
+          unzip -q godot.zip -d .ci
+          echo "GODOT_BIN=$PWD/.ci/Godot_v${{ matrix.godot }}-stable_win64_console.exe" >> "$GITHUB_ENV"
+
+      - name: Install ffprobe and ffmpeg
+        run: command -v ffprobe || choco install ffmpeg -y --no-progress
+
+      - name: Import project
+        run: '"$GODOT_BIN" --headless --import >/dev/null 2>&1 || true'
+
+      - name: Encode with Media Foundation
+        run: |
+          out="$("$GODOT_BIN" --headless --path . -s res://tests/test_mf.gd 2>&1)" || status=$?
+          echo "$out"
+          [ "${status:-0}" -eq 0 ] || exit 1
+          if grep -qE "^(ERROR|SCRIPT ERROR)" <<<"$out"; then echo "FAIL - errors in the output"; exit 1; fi
+          export PATH="$PATH:/c/ProgramData/chocolatey/bin"
+          grep '^CLIP ' <<<"$out" | while read -r _ duration clip; do
+            clip="$(cygpath -u "$clip" 2>/dev/null || echo "$clip")"
+            ffprobe -v error -select_streams v:0 -show_entries stream=codec_name,width,height,profile \
+              -show_entries format=duration -of default=noprint_wrappers=1 "$clip" </dev/null
+            errors="$(ffmpeg -nostdin -v error -i "$clip" -f null - 2>&1)"
+            [ -z "$errors" ] || { echo "FAIL - decoding errors: $errors"; exit 1; }
+            echo "ok   - $(basename "$clip") decodes cleanly"
+          done
 
   archive:
     name: Release archive

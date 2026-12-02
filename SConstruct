@@ -9,6 +9,8 @@ env = SConscript("godot-cpp/SConstruct", {"api_version": "4.6"})
 env.Append(CPPPATH=["src/", "thirdparty/vulkan-headers/include/"])
 if env["platform"] == "linux":
     env.Append(LIBS=["dl"])
+if env["platform"] == "windows":
+    env.Append(LIBS=["ole32"]) # COM, for Media Foundation (mfplat.dll itself is loaded at run time)
 sources = Glob("src/*.cpp")
 if env["target"] == "template_release":
     # Test backends and the test encoder never ship in a release build.

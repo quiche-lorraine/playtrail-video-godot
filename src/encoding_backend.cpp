@@ -6,6 +6,7 @@
 #include <cstring>
 
 #include <godot_cpp/classes/engine.hpp>
+#include <godot_cpp/classes/rendering_server.hpp>
 #include <godot_cpp/classes/scene_tree.hpp>
 #include <godot_cpp/classes/time.hpp>
 #include <godot_cpp/classes/window.hpp>
@@ -55,6 +56,30 @@ bool GlFrameSource::start(const RecorderSettings &p_settings, FrameSink p_sink, 
 	settings.fps = p_settings.fps;
 	capture.start(settings, tree->get_root()->get_viewport_rid(), std::move(p_sink), std::move(p_on_failure));
 	return true;
+}
+
+// --- AutoFrameSource ---------------------------------------------------------
+
+FrameSource *AutoFrameSource::_pick(String &r_reason) {
+	RenderingServer *rs = RenderingServer::get_singleton();
+	if (rs == nullptr) {
+		r_reason = "no RenderingServer";
+		return nullptr;
+	}
+	if (rs->get_rendering_device() != nullptr) {
+		return &vulkan; // its own check names the driver if it is not Vulkan (Direct3D 12: ticket V6)
+	}
+	return &opengl;
+}
+
+bool AutoFrameSource::is_available(String &r_reason) {
+	FrameSource *source = _pick(r_reason);
+	return source != nullptr && source->is_available(r_reason);
+}
+
+bool AutoFrameSource::start(const RecorderSettings &p_settings, FrameSink p_sink, FailureCallback p_on_failure, String &r_reason) {
+	active = _pick(r_reason);
+	return active != nullptr && active->start(p_settings, std::move(p_sink), std::move(p_on_failure), r_reason);
 }
 
 #ifdef DEBUG_ENABLED
@@ -185,16 +210,18 @@ void EncodingBackend::_on_frame(const uint8_t *p_data, size_t p_row_pitch, int p
 		encoder_open = true;
 	}
 	const int64_t t0 = steady_nsec();
-	bool keyframe = false;
-	if (!encoder->encode(p_data, p_row_pitch, p_capture_usec, annex_b, keyframe, error)) {
+	outputs.clear();
+	if (!encoder->encode(p_data, p_row_pitch, p_capture_usec, outputs, error)) {
 		encoder_failed = true;
 		report_error("encoder: " + error);
 		return;
 	}
 	encode_time.add(steady_nsec() - t0);
-	if (!annex_b.empty()) {
-		ring.push(annex_b_to_sample(annex_b, p_capture_usec, sets), sets);
-		encoded_frames.fetch_add(1);
+	for (const Encoder::Output &output : outputs) {
+		if (!output.annex_b.empty()) {
+			ring.push(annex_b_to_sample(output.annex_b, output.pts_usec, sets), sets);
+			encoded_frames.fetch_add(1);
+		}
 	}
 }
 

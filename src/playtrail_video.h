@@ -45,6 +45,7 @@ public:
 	void _test_use_fake_backend();
 	void _test_use_capture_backend();
 	void _test_use_test_encoder(const String &p_source);
+	void _test_use_pipeline(const String &p_source, const String &p_encoder);
 	void _test_inject_error(const String &p_reason);
 	void _test_set_paused(bool p_paused);
 	void _test_set_guard_timing(double p_drop_seconds, double p_recover_seconds, double p_cost_seconds, double p_budget_usec = 100.0);
@@ -66,6 +67,7 @@ private:
 	Error _refuse(const String &p_reason);
 	void _disable(const String &p_reason);
 	void _install_backend(std::shared_ptr<playtrail::Backend> p_backend);
+	static std::shared_ptr<playtrail::Backend> _make_default_backend();
 	void _connect_render_frames();
 	void _on_process_frame();
 	playtrail::ClipWriter::Job _make_job(const String &p_reason);

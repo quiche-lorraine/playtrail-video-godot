@@ -73,9 +73,13 @@ void PcmTestEncoder::_write_parameter_sets(std::vector<uint8_t> &r_stream) const
 	append_nal(r_stream, 3, 8, pps.data());
 }
 
-bool PcmTestEncoder::encode(const uint8_t *p_nv12, size_t p_row_pitch, int64_t p_pts_usec, std::vector<uint8_t> &r_annex_b,
-		bool &r_keyframe, godot::String &r_error) {
-	r_annex_b.clear();
+bool PcmTestEncoder::encode(const uint8_t *p_nv12, size_t p_row_pitch, int64_t p_pts_usec, std::vector<Output> &r_outputs,
+		godot::String &r_error) {
+	r_outputs.emplace_back();
+	Output &output = r_outputs.back();
+	output.pts_usec = p_pts_usec;
+	std::vector<uint8_t> &r_annex_b = output.annex_b;
+	bool &r_keyframe = output.keyframe;
 	r_keyframe = last_keyframe_usec == INT64_MIN || p_pts_usec - last_keyframe_usec >= int64_t(config.keyframe_interval_msec) * 1000;
 	const uint32_t max_frame_num = 1u << LOG2_MAX_FRAME_NUM;
 
