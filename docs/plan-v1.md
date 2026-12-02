@@ -106,6 +106,8 @@ Ajouté le 2 décembre 2026 (Q5) : depuis Godot 4.6, les nouveaux projets Window
 
 **Acceptation** : flux valide sur Intel (iHD) et AMD (Mesa) testés à la main ; en CI, le chemin « indisponible » est testé.
 
+**Fait en partie** : l'encodeur est écrit (`src/vaapi_encoder.*`, `docs/architecture.md` §4.2), et c'est l'encodeur par défaut sous Linux. En CI, sans GPU, `tests/test_vaapi.gd` vérifie le chemin « indisponible » (une raison, un seul avertissement, `start()` refusé). Les SPS et PPS écrits par le module sont lus sans erreur par ffmpeg (Main, High, Constrained Baseline, 720p et 1080p). **Reste à tester à la main sur Intel et AMD** : le même script y enregistre un vrai clip (`docs/developpement.md`).
+
 ## V9 — Garde-fous de performance et de fermeture
 
 - `PerfGuard` : budget du thread principal, chute des fps du jeu : pause puis reprise automatique, et arrêt pour la session après trois arrêts (Q4).

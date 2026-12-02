@@ -17,6 +17,7 @@
 
 #include "encoding_backend.h"
 #include "mf_encoder.h"
+#include "vaapi_encoder.h"
 
 #ifdef DEBUG_ENABLED
 // Test-only backends: compiled in template_debug builds only.
@@ -56,8 +57,10 @@ std::shared_ptr<playtrail::Backend> PlaytrailVideo::_make_default_backend() {
 #ifdef _WIN32
 	// Windows: the game's renderer, Media Foundation's H.264 encoder.
 	return std::make_shared<playtrail::EncodingBackend>(std::make_unique<playtrail::AutoFrameSource>(), std::make_unique<playtrail::MfEncoder>());
+#elif defined(__linux__)
+	// Linux: the game's renderer, VA-API (Intel, AMD).
+	return std::make_shared<playtrail::EncodingBackend>(std::make_unique<playtrail::AutoFrameSource>(), std::make_unique<playtrail::VaapiEncoder>());
 #else
-	// Linux: no encoder until VA-API (ticket V8).
 	return std::make_shared<playtrail::NullBackend>();
 #endif
 }
@@ -438,7 +441,8 @@ void PlaytrailVideo::_test_use_test_encoder(const String &p_source) {
 
 #ifdef DEBUG_ENABLED
 void PlaytrailVideo::_test_use_pipeline(const String &p_source, const String &p_encoder) {
-	// Like _test_use_test_encoder(), with a real encoder: "mf" (Windows).
+	// Like _test_use_test_encoder(), with a real encoder: "mf" (Windows) or
+	// "vaapi" (Linux).
 	if (status == STATUS_RECORDING || status == STATUS_PAUSED || status == STATUS_DISABLED) {
 		return;
 	}
@@ -456,6 +460,11 @@ void PlaytrailVideo::_test_use_pipeline(const String &p_source, const String &p_
 #ifdef _WIN32
 	if (p_encoder == "mf") {
 		encoder = std::make_unique<playtrail::MfEncoder>();
+	}
+#endif
+#ifdef __linux__
+	if (p_encoder == "vaapi") {
+		encoder = std::make_unique<playtrail::VaapiEncoder>();
 	}
 #endif
 	if (!encoder) {

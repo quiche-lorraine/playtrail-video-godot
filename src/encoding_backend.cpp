@@ -69,6 +69,10 @@ FrameSource *AutoFrameSource::_pick(String &r_reason) {
 	if (rs->get_rendering_device() != nullptr) {
 		return &gpu; // its own check names the driver if it is not supported
 	}
+	if (rs->get_current_rendering_driver_name() != "opengl3") {
+		r_reason = "nothing to capture: no GPU renderer (headless or dummy driver)";
+		return nullptr;
+	}
 	return &opengl;
 }
 

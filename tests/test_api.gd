@@ -23,12 +23,12 @@ func _run() -> void:
 	_video.clip_saved.connect(func(path: String, info: Dictionary) -> void: _saved.append([path, info]))
 	_video.clip_failed.connect(func(path: String, reason: String) -> void: _failed.append([path, reason]))
 
-	# This version has no encoder yet.
-	_check(_video.get_status() == _video.STATUS_UNAVAILABLE, "unavailable without an encoder")
+	# Headless: no GPU renderer, so nothing to capture (and no GPU to encode).
+	_check(_video.get_status() == _video.STATUS_UNAVAILABLE, "unavailable when headless")
 	_check(not _video.is_available(), "is_available() is false")
-	_check(_video.get_status_reason().contains("encoder"), "the reason mentions the encoder")
+	_check(_video.get_status_reason().contains("headless"), "the reason says why (%s)" % _video.get_status_reason())
 	_check(_video.start({"required_feature": "", "allow_in_editor": true}) == ERR_UNAVAILABLE,
-			"start() refused without an encoder")
+			"start() refused when unavailable")
 	_check(_video.save_clip(5.0) == "", "save_clip() returns an empty path when not recording")
 
 	# From here, the test backend.

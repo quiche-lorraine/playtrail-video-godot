@@ -27,6 +27,7 @@ Le module **ne contient aucun encodeur H.264 à lui** : il s'appuie sur ceux du 
 | Élément | Licence | Note |
 |---|---|---|
 | Vulkan-Headers (Khronos) | Apache-2.0 (certains fichiers Apache-2.0 ou MIT) | sous-module `thirdparty/vulkan-headers`, en-têtes seulement, rien de livré |
+| En-têtes de libva (Intel) | MIT | sous-module `thirdparty/libva` (2.22.0) et `thirdparty/libva-generated/va/va_version.h`, produit à partir de son modèle ; en-têtes seulement, rien de livré |
 | SCons | MIT | outil de compilation |
 | FFmpeg (`ffprobe`, `ffmpeg`) | LGPL ou GPL selon la distribution | outils de test en CI : ils vérifient les clips, ne sont ni liés ni livrés |
 

@@ -109,7 +109,7 @@ func _on_feedback_submitted(feedback_id: String) -> void:
 - **V3** : l'API, la machine d'états, les réglages, les protections et l'écriture asynchrone des clips sont en place et testés (`tests/test_api.gd`) avec un backend factice réservé aux tests. Sans encodeur, le module répond `STATUS_UNAVAILABLE` (« no H.264 encoder in this version of the module ») et `start()` renvoie `ERR_UNAVAILABLE`.
 - **V4** : capture Vulkan. **V11** : capture Compatibility (OpenGL de bureau). **V7** : tampon circulaire et vrais fichiers MP4 (vérifiés avec un encodeur de test).
 - **V5** : encodeur Media Foundation. **Sous Windows, le module enregistre** (capture Direct3D 12, Vulkan ou OpenGL, choisie selon le rendu du jeu). Vérifié de bout en bout sur une machine NVIDIA (capture Vulkan, clip lu par VLC) ; reste à confirmer que l'encodeur retenu était le matériel, et à tester AMD et Intel.
-- **V6** : capture Direct3D 12, vérifiée en CI sur WARP. **V8** : encodeur VA-API ; sous Linux, tant qu'il n'y a pas d'encodeur, le module reste `UNAVAILABLE`.
+- **V6** : capture Direct3D 12, vérifiée en CI sur WARP. **V8** : encodeur VA-API sous Linux (Intel, AMD), écrit et vérifié en CI pour le cas « indisponible », à tester sur du matériel.
 - **V10** : mode segments.
 - **V9** : l'état `PAUSED` est piloté par le garde-fou de performance (chute des fps du jeu, coût du module), et la fermeture n'attend jamais plus de 200 ms un thread du module.
 - Les fonctions `_test_*` (tests et mesures) n'existent que dans les builds `template_debug`.

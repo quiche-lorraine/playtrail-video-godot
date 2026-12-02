@@ -68,8 +68,8 @@ La scène `demo/clip_demo/` montre l'usage complet (F8). Dans un build de debug,
 | Capture Vulkan (Forward+, Mobile) | oui | oui |
 | Capture Direct3D 12 | oui (vérifiée en CI sur WARP, à tester sur un vrai GPU) | — |
 | Capture Compatibility (OpenGL de bureau) | oui | oui |
-| Encodeur H.264 | Media Foundation : logiciel vérifié en CI, clip vérifié sur une machine NVIDIA ; AMD et Intel à tester | à venir (V8, VA-API) |
+| Encodeur H.264 | Media Foundation : logiciel vérifié en CI, clip vérifié sur une machine NVIDIA ; AMD et Intel à tester | VA-API (Intel, AMD) : écrit, à tester sur du matériel ; indisponible sur NVIDIA |
 
-Sous Linux, sans encodeur, le module répond `STATUS_UNAVAILABLE` (« no H.264 encoder in this version of the module ») : il ne fait rien, sans erreur. Sous Windows, il répond aussi `STATUS_UNAVAILABLE` sur une édition « N » sans Media Foundation.
+Sous Linux, sans VA-API qui encode le H.264 (pas de libva, GPU NVIDIA, machine sans GPU), le module répond `STATUS_UNAVAILABLE` avec la raison : il ne fait rien, sans erreur. Sous Windows, il répond aussi `STATUS_UNAVAILABLE` sur une édition « N » sans Media Foundation.
 
 Sous Windows, le module enregistre avec les trois pilotes de rendu de Godot : Direct3D 12 (par défaut des nouveaux projets depuis Godot 4.6), Vulkan et OpenGL (Compatibility).

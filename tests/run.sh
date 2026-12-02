@@ -73,6 +73,11 @@ run "$ROOT" res://tests/test_segments.gd
 check_single_warning
 check_clips
 
+echo "-- VA-API encoder"
+run "$ROOT" res://tests/test_vaapi.gd
+check_single_warning
+check_clips
+
 echo "-- performance guard"
 run "$ROOT" res://tests/test_guard.gd
 check_single_warning

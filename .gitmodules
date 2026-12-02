@@ -4,3 +4,6 @@
 [submodule "thirdparty/vulkan-headers"]
 	path = thirdparty/vulkan-headers
 	url = https://github.com/KhronosGroup/Vulkan-Headers.git
+[submodule "thirdparty/libva"]
+	path = thirdparty/libva
+	url = https://github.com/intel/libva.git

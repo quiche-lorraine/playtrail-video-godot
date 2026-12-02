@@ -1,10 +1,10 @@
 extends Node3D
 ## Playtrail Video demo: a small animated scene; F8 saves the last 20 seconds.
 ##
-## The demo only uses the public API (docs/api.md). On Windows it records with
-## Media Foundation; on Linux the module has no H.264 encoder yet (V8), so it
-## reports itself unavailable. To see the whole chain anyway, run a debug build
-## with the test encoder:
+## The demo only uses the public API (docs/api.md). It records with Media
+## Foundation on Windows and VA-API on Linux (Intel, AMD); elsewhere the module
+## reports itself unavailable. To see the whole chain without an encoder, run a
+## debug build with the test encoder:
 ##   godot --path . -- --test-encoder
 ## (internal hook, debug builds only; the clips are large, raw pictures).
 

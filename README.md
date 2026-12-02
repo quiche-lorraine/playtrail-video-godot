@@ -4,7 +4,7 @@ Enregistreur de clips vidéo pour Godot 4 (4.6 et 4.7), sous forme de GDExtensio
 
 C'est le module vidéo **facultatif** de [Playtrail](https://github.com/quiche-lorraine/playtrail), la plateforme de suivi de playtests. Il peut aussi servir seul, dans n'importe quel jeu Godot.
 
-> **État : enregistre sous Windows.** L'API, la capture (Vulkan et OpenGL), le tampon circulaire, les clips MP4, le mode segments, les garde-fous et l'encodeur Media Foundation sont faits et testés ; un clip a été vérifié sur une vraie machine NVIDIA. La capture Direct3D 12 (V6) est vérifiée en CI. Reste l'encodeur Linux (V8, VA-API) : d'ici là, le module répond « indisponible » sous Linux. Voir [`docs/plan-v1.md`](docs/plan-v1.md) et [`docs/integration.md`](docs/integration.md).
+> **État : enregistre sous Windows.** L'API, la capture (Vulkan et OpenGL), le tampon circulaire, les clips MP4, le mode segments, les garde-fous et l'encodeur Media Foundation sont faits et testés ; un clip a été vérifié sur une vraie machine NVIDIA. La capture Direct3D 12 (V6) est vérifiée en CI. L'encodeur Linux (V8, VA-API) est écrit et attend un test sur une machine Intel ou AMD. Voir [`docs/plan-v1.md`](docs/plan-v1.md) et [`docs/integration.md`](docs/integration.md).
 
 ## Principes
 
@@ -19,7 +19,7 @@ C'est le module vidéo **facultatif** de [Playtrail](https://github.com/quiche-l
 | Système | Capture | Encodage |
 |---|---|---|
 | Windows x86_64 | Direct3D 12, Vulkan (Forward+, Mobile) et Compatibility | Media Foundation (matériel NVIDIA, AMD, Intel, ou logiciel de Windows) |
-| Linux x86_64 | Vulkan (Forward+, Mobile) et Compatibility | VA-API, à venir (sans VA-API, le module est indisponible) |
+| Linux x86_64 | Vulkan (Forward+, Mobile) et Compatibility | VA-API, Intel et AMD (à tester sur du matériel ; indisponible sans VA-API, et sur NVIDIA) |
 
 ## Intégration
 

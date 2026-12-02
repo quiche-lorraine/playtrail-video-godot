@@ -6,7 +6,7 @@
 
 env = SConscript("godot-cpp/SConstruct", {"api_version": "4.6"})
 
-env.Append(CPPPATH=["src/", "thirdparty/vulkan-headers/include/"])
+env.Append(CPPPATH=["src/", "thirdparty/vulkan-headers/include/", "thirdparty/libva/", "thirdparty/libva-generated/"])
 if env["platform"] == "linux":
     env.Append(LIBS=["dl"])
 if env["platform"] == "windows":

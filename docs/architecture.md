@@ -108,9 +108,14 @@ Commun aux deux systèmes :
 
 ### 4.2 Linux : VA-API
 
-- `libva` (MIT) est chargée **dynamiquement** (`dlopen("libva.so.2")`, `libva-drm.so.2`) : pas de dépendance au lancement, et le module passe en indisponible si elle manque.
-- Ouverture de `/dev/dri/renderD128` (puis les suivants), recherche de `VAProfileH264Main` ou `ConstrainedBaseline` avec `VAEntrypointEncSlice` ou `EncSliceLP`.
-- VA-API demande d'écrire soi-même les en-têtes H.264 (SPS, PPS, en-têtes de tranche) : un petit écrivain de flux binaire fait partie du ticket.
+Réalisé en V8 (`src/vaapi_encoder.*`) :
+
+- `libva` (MIT) est chargée **dynamiquement** (`dlopen("libva.so.2")`, `libva-drm.so.2`), jamais déchargée : pas de dépendance au lancement, et le module passe en indisponible si elle manque. Ses messages sont réduits au silence (règle 1). Les en-têtes viennent du sous-module `thirdparty/libva` (2.22.0), pour la compilation seulement.
+- Ouverture de `/dev/dri/renderD128` (puis les suivants) jusqu'au premier GPU qui encode le H.264 : profil `Main`, puis `High`, puis `ConstrainedBaseline`, avec `VAEntrypointEncSlice` ou `EncSliceLP` (basse consommation, Intel), format 4:2:0, débit constant (`CBR`, sinon `VBR`). Les GPU NVIDIA n'encodent pas par VA-API : le module y est indisponible.
+- La vérification (`is_available`) ouvre les GPU et charge le pilote VA une fois, sur le thread principal, puis garde la réponse pour la session ; l'encodeur ouvre sa propre connexion sur le thread encodeur.
+- Le module écrit lui-même SPS et PPS (Main, High ou Constrained Baseline, POC de type 2 sans images B, couleurs BT.709 dans le VUI) et les passe au pilote quand il les accepte (*packed headers*) ; sinon le pilote écrit les siens. Les en-têtes de tranche sont ceux du pilote.
+- Une image clé toutes les 2 s, une seule image de référence (la précédente). Jusqu'à 4 images en cours au GPU : l'encodeur récupère celles qui sont finies sans attendre (`vaSyncBuffer` avec un délai nul, ou l'état de la surface), et n'attend la plus ancienne, sur son propre thread, que si les 4 sont prises.
+- Envoi de l'image : directement dans la surface si le pilote la laisse mapper (`vaDeriveImage`), sinon par une image intermédiaire (`vaPutImage`).
 - **Pas d'encodeur logiciel de secours en v1** (décision Q2) : sans VA-API, le module est indisponible. OpenH264 de Cisco reste possible après la v1.
 
 ## 5. Tampon circulaire et clips
