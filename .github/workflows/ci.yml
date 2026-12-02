@@ -105,6 +105,10 @@ jobs:
       - name: Import project
         run: '"$GODOT_BIN" --headless --import >/dev/null 2>&1 || true'
 
+      # Test tools only, never shipped: they check the MP4 clips.
+      - name: Install ffprobe and ffmpeg
+        run: command -v ffprobe || (sudo apt-get update -q && sudo apt-get install -yq ffmpeg)
+
       - name: Run tests
         run: tests/run.sh "$GODOT_BIN"
 

@@ -19,7 +19,15 @@ La bibliothèque est écrite dans `addons/playtrail_video/bin/`. `godot-cpp` (so
 tests/run.sh /chemin/vers/Godot_v4.6.3-stable_linux.x86_64
 ```
 
-Le script vérifie l'extension dans le projet, puis qu'un projet **sans** `addons/playtrail_video/` démarre sans erreur. Il échoue au moindre `ERROR` dans la sortie.
+Le script vérifie l'extension dans le projet, l'API (backend factice), les clips MP4 (encodeur de test et images de synthèse), puis qu'un projet **sans** `addons/playtrail_video/` démarre sans erreur. Il échoue au moindre `ERROR` dans la sortie et à plus d'un avertissement par session.
+
+Les clips sont vérifiés avec `ffprobe` et `ffmpeg` s'ils sont installés (`apt install ffmpeg`). Ce sont des **outils de test seulement** : ils ne sont ni liés ni livrés, et leur licence ne touche pas le module.
+
+Pour voir un clip du vrai rendu, il faut un affichage et Vulkan :
+
+```bash
+xvfb-run -a godot --path . -s res://tools/v7/vulkan_clip.gd -- --mode=discard --capture-hz=0.0001 --phase-s=60
+```
 
 ## Problème connu : plantage de l'éditeur au premier import
 

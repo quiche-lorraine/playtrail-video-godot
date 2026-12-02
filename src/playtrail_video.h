@@ -44,6 +44,7 @@ public:
 	// Internal: tests and measurements.
 	void _test_use_fake_backend();
 	void _test_use_capture_backend();
+	void _test_use_test_encoder(const String &p_source);
 	void _test_inject_error(const String &p_reason);
 	void _test_set_paused(bool p_paused);
 	Dictionary _test_get_backend_stats() const;

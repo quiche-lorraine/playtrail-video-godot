@@ -37,6 +37,30 @@ echo "-- public API"
 run "$ROOT" res://tests/test_api.gd
 check_single_warning
 
+echo "-- clips (ring buffer, MP4)"
+run "$ROOT" res://tests/test_clips.gd
+check_single_warning
+# Each clip must be a valid H.264 MP4 that decodes without error, with the
+# duration the module reported (ffprobe and ffmpeg are test tools only).
+if command -v ffprobe >/dev/null && command -v ffmpeg >/dev/null; then
+  while read -r _ duration clip; do
+    probe="$(ffprobe -v error -select_streams v:0 -show_entries stream=codec_name,width,height \
+      -show_entries format=duration -of default=noprint_wrappers=1 "$clip" 2>&1 </dev/null)" || true
+    errors="$(ffmpeg -nostdin -v error -i "$clip" -f null - 2>&1)" || true
+    actual="$(sed -n 's/^duration=//p' <<<"$probe")"
+    if grep -q "codec_name=h264" <<<"$probe" && [ -z "$errors" ] \
+        && awk -v a="$actual" -v b="$duration" 'BEGIN { d = a - b; exit !(d < 0.1 && d > -0.1) }'; then
+      echo "ok   - $(basename "$clip"): h264, decodes cleanly, ${actual}s"
+    else
+      echo "FAIL - $(basename "$clip"): $probe $errors (expected ${duration}s)"
+      status=1
+    fi
+    rm -f "$clip"
+  done < <(grep '^CLIP ' <<<"$LAST_OUT")
+else
+  echo "skip - ffprobe/ffmpeg not installed, clip files not checked"
+fi
+
 echo "-- without the addon"
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT

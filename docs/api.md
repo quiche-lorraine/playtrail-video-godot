@@ -107,7 +107,8 @@ func _on_feedback_submitted(feedback_id: String) -> void:
 ## État de la mise en œuvre
 
 - **V3** : l'API, la machine d'états, les réglages, les protections et l'écriture asynchrone des clips sont en place et testés (`tests/test_api.gd`) avec un backend factice réservé aux tests. Sans encodeur, le module répond `STATUS_UNAVAILABLE` (« no H.264 encoder in this version of the module ») et `start()` renvoie `ERR_UNAVAILABLE`.
-- **V5 à V8** : capture Vulkan et Direct3D 12, encodeurs Media Foundation et VA-API, vrais fichiers MP4.
+- **V4** : capture Vulkan. **V7** : tampon circulaire et vrais fichiers MP4 (vérifiés avec un encodeur de test).
+- **V5, V6, V8** : encodeurs Media Foundation et VA-API, capture Direct3D 12. Tant qu'il n'y a pas d'encodeur, le module reste `UNAVAILABLE`.
 - **V9** : l'état `PAUSED` est piloté par le garde-fou de performance.
 - Un seul avertissement par session, quel que soit le nombre de problèmes : la raison reste lisible par `get_status_reason()`.
 - Les noms de fichiers : `clip_<AAAAMMJJ-HHMMSS UTC>_<4 chiffres hexadécimaux de session><numéro>_<reason>.mp4`.

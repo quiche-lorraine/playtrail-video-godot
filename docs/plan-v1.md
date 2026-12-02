@@ -91,6 +91,8 @@ Ajouté le 2 décembre 2026 (Q5) : depuis Godot 4.6, les nouveaux projets Window
 
 **Acceptation** : un clip de 10 s demandé après 60 s de jeu dure entre 10 et 12 s, se lit dans un lecteur standard et passe une validation (`ffprobe` en CI, outil de test seulement, pas livré).
 
+**Fait avant V5** (décision du 2 décembre 2026 : V5 ne peut pas être testé dans le conteneur Linux). Testé avec un encodeur de test sans dépendance (I_PCM) et des images de synthèse : un clip de 6 s demandé dure 6,93 à 7,00 s, le tampon entier (10 s) 11,0 s. `ffprobe` et `ffmpeg` les lisent et les décodent sans erreur, en CI comme en local. Le pipeline complet (capture Vulkan, encodeur de test, MP4) a été vérifié sur le rendu du jeu.
+
 ## V8 — Encodeur Linux (VA-API)
 
 - `libva` chargée dynamiquement, choix du périphérique et du point d'entrée, écriture des en-têtes H.264.
@@ -144,3 +146,5 @@ Prises le 2 décembre 2026.
 - **API GDScript. Validée telle quelle** (`docs/api.md`).
 - **Réglages par défaut. Validés** : 720p, 30 i/s, 3 Mbit/s au plus, 30 s en mémoire, 500 Mo au plus sur disque ; clips de 20 s côté SDK.
 - **Release 0.1.0. Attendre l'API utilisable** : la PR de release reste ouverte.
+- **Ordre des tickets. V7 avant V5** : V5 (Windows) ne se teste pas dans le conteneur Linux ; il attend une machine Windows.
+- **Mesure sur un vrai GPU. Plus tard** : notée comme à faire dans `docs/v2-prototype-gpu.md` et `docs/v4-capture-vulkan.md`.

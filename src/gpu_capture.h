@@ -83,6 +83,9 @@ public:
 	// Render thread, once per frame, after the frame was submitted.
 	void on_render_frame();
 
+	// Any thread: frames dropped because every slot was busy (encoder late).
+	uint64_t dropped_count() const { return dropped.load(); }
+
 	// Main thread.
 	godot::Dictionary get_stats() const;
 	void set_keep_last_frame(bool p_keep) { keep_last_frame = p_keep; }

@@ -1,6 +1,7 @@
 #include "playtrail_video.h"
 
 #include <algorithm>
+#include <cstdio>
 #include <random>
 
 #include <godot_cpp/classes/engine.hpp>
@@ -13,6 +14,7 @@
 #include <godot_cpp/core/class_db.hpp>
 
 #include "capture_backend.h"
+#include "encoding_backend.h"
 #include "fake_backend.h"
 #include "warn_once.h"
 
@@ -24,7 +26,9 @@ const int64_t MAX_REASON_LENGTH = 32;
 
 PlaytrailVideo::PlaytrailVideo() {
 	std::random_device device;
-	session_tag = String::num_int64(int64_t(device() & 0xffff), 16).pad_zeros(4);
+	char tag[8];
+	std::snprintf(tag, sizeof(tag), "%04x", unsigned(device() & 0xffffu));
+	session_tag = String(tag);
 	writer.set_callbacks(
 			[this](const String &p_path, const Dictionary &p_info) {
 				call_deferred("emit_signal", "clip_saved", p_path, p_info);
@@ -170,7 +174,9 @@ String PlaytrailVideo::save_clip(double p_seconds, const String &p_reason) {
 			String::num_int64(int64_t(now["minute"])).pad_zeros(2) +
 			String::num_int64(int64_t(now["second"])).pad_zeros(2);
 	clip_counter++;
-	const String name = "clip_" + stamp + "_" + session_tag + String::num_int64(clip_counter).pad_zeros(3) + "_" + reason +
+	char counter[16];
+	std::snprintf(counter, sizeof(counter), "%03lld", static_cast<long long>(clip_counter % 1000));
+	const String name = "clip_" + stamp + "_" + session_tag + String(counter) + "_" + reason +
 			"." + backend->file_extension();
 
 	playtrail::ClipWriter::Job job;
@@ -249,6 +255,22 @@ void PlaytrailVideo::_test_use_capture_backend() {
 	auto capture_backend = std::make_shared<playtrail::CaptureOnlyBackend>();
 	capture_backend->set_keep_last_frame(true);
 	_install_backend(capture_backend);
+	_ensure_initialized();
+}
+
+void PlaytrailVideo::_test_use_test_encoder(const String &p_source) {
+	// The whole pipeline (source, encoder, ring buffer, MP4) with the test
+	// encoder: "synthetic" frames (headless) or the game's "vulkan" viewport.
+	if (status == STATUS_RECORDING || status == STATUS_PAUSED || status == STATUS_DISABLED) {
+		return;
+	}
+	std::unique_ptr<playtrail::FrameSource> source;
+	if (p_source == "vulkan") {
+		source = std::make_unique<playtrail::VulkanFrameSource>();
+	} else {
+		source = std::make_unique<playtrail::SyntheticFrameSource>();
+	}
+	_install_backend(std::make_shared<playtrail::EncodingBackend>(std::move(source), std::make_unique<playtrail::PcmTestEncoder>()));
 	_ensure_initialized();
 }
 
@@ -350,6 +372,7 @@ void PlaytrailVideo::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("_on_backend_error", "reason"), &PlaytrailVideo::_on_backend_error);
 
 	ClassDB::bind_method(D_METHOD("_test_use_capture_backend"), &PlaytrailVideo::_test_use_capture_backend);
+	ClassDB::bind_method(D_METHOD("_test_use_test_encoder", "source"), &PlaytrailVideo::_test_use_test_encoder);
 	ClassDB::bind_method(D_METHOD("_test_get_backend_stats"), &PlaytrailVideo::_test_get_backend_stats);
 	ClassDB::bind_method(D_METHOD("_test_get_last_frame"), &PlaytrailVideo::_test_get_last_frame);
 }

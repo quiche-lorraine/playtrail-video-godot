@@ -114,7 +114,16 @@ Commun aux deux systèmes :
 - Les noms de fichiers sont horodatés et ne contiennent aucune donnée personnelle. Le fichier est écrit en `.tmp` puis renommé : un fichier `.mp4` visible est toujours complet.
 - Espace disque plafonné (`max_disk_mb`) : au-delà, le module refuse les nouveaux clips (et le signale), il n'efface jamais un clip pas encore envoyé. Au démarrage, il supprime les `.tmp` orphelins.
 
-Le muxer MP4 est écrit dans le dépôt (quelques centaines de lignes : `ftyp`, `moov` avec `avcC`, `mdat`). Alternative : `minimp4` (CC0), à décider au ticket correspondant.
+Le muxer MP4 est écrit dans le dépôt (`src/packet_ring.cpp`, quelques centaines de lignes : `ftyp`, `moov` avec `avcC`, puis `mdat`). Le `moov` est placé avant les données, pour que le clip se lise pendant son téléchargement. Les durées des images viennent des heures de capture : une cadence irrégulière reste juste.
+
+Détails de mise en œuvre (V7) :
+
+- Le tampon garde des **groupes d'images entiers** (une image clé toutes les 2 s). Le plus ancien part quand l'image clé suivante sort de la fenêtre, ou quand le plafond de mémoire est atteint (deux fois ce que permet le débit plafond, 64 Mo au moins).
+- L'encodeur tourne sur le thread de lecture de la capture. Il convertit chaque image en échantillon MP4 (tailles sur 4 octets, SPS et PPS mis à part pour la boîte `avcC`).
+- Les images perdues par la capture sont comptées sur ce même thread : le thread de rendu ne prend jamais le verrou du tampon.
+- Un clip est construit en mémoire (quelques Mo), puis écrit par morceaux de 256 Ko : `stop()` l'abandonne entre deux morceaux.
+- Les heures du clip (`start_ticks_msec`, `end_ticks_msec`) sont converties de l'horloge de capture vers celle de `Time.get_ticks_msec()`.
+- Pour les tests, un **encodeur de test** (`PcmTestEncoder`) produit du H.264 valide sans dépendance : images clés en I_PCM (pixels bruts), images intermédiaires entièrement « sautées ». Il n'est jamais utilisé dans un jeu.
 
 ## 6. Garde-fous
 

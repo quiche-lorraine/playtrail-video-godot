@@ -59,6 +59,8 @@ func _run() -> void:
 	var path: String = _video.save_clip(1.0, "Feedback F8!")
 	_check(path.is_absolute_path(), "save_clip() returns an absolute path at once")
 	_check(path.get_file().ends_with("_feedback_f8.fake"), "reason sanitized in the file name (%s)" % path.get_file())
+	var name_pattern := RegEx.create_from_string("^clip_\\d{8}-\\d{6}_[0-9a-f]{4}\\d{3}_feedback_f8\\.fake$")
+	_check(name_pattern.search(path.get_file()) != null, "file name follows docs/api.md")
 	await _wait_for(func() -> bool: return _saved.size() + _failed.size() >= 1)
 	_check(_saved.size() == 1 and _saved[0][0] == path, "clip_saved emitted with the same path")
 	if _saved.size() == 1:
