@@ -4,7 +4,7 @@
 
 **Réponse courte** : **oui, largement**. Le coût est d'environ **25 µs par capture** (p95 32 à 38 µs). Pour un jeu à 60 i/s capturé à 30 i/s, cela fait environ **0,012 ms par frame en moyenne**, huit fois sous le budget et 15 à 25 fois moins que la lecture asynchrone de Godot. Une seule réserve : l'initialisation compile un shader sur le thread de rendu, ce qui provoque un à-coup unique au premier `start()` (voir « Limites »).
 
-> **Même réserve qu'en V0.** Le conteneur n'a pas de GPU : Vulkan y passe par llvmpipe, un GPU logiciel qui exécute le shader sur le CPU, en partie sur le thread principal. La comparaison avec et sans capture (+3,5 à +4,2 ms ici) est donc dominée par ce GPU logiciel et ne vaut rien pour une vraie machine. Les chiffres retenus sont **mesurés dans l'extension elle-même** : le temps passé par le module sur le thread de rendu, qui ne comprend que l'enregistrement des commandes, pas leur exécution par le GPU. Une confirmation sur un vrai GPU reste à faire (« Reproduire »).
+> **Même réserve qu'en V0.** Le conteneur n'a pas de GPU : Vulkan y passe par llvmpipe, un GPU logiciel qui exécute le shader sur le CPU, en partie sur le thread principal. La comparaison avec et sans capture (+3,5 à +4,2 ms ici) est donc dominée par ce GPU logiciel et ne vaut rien pour une vraie machine. Les chiffres retenus sont **mesurés dans l'extension elle-même** : le temps passé par le module sur le thread de rendu, qui ne comprend que l'enregistrement des commandes, pas leur exécution par le GPU. Confirmé depuis sur un vrai GPU (NVIDIA RTX 5060 Ti, 3,4 µs par frame en moyenne) : voir `docs/v4-capture-vulkan.md`.
 
 ## Ce qui a été construit
 

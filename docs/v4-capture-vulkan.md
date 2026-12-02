@@ -36,6 +36,28 @@ Machine et protocole de V0 et V2 : conteneur sans GPU (llvmpipe), Xeon 2,1 GHz, 
 - **Construction** (thread à part) : 85 à 120 ms au premier démarrage, presque tout en compilation du shader et du pipeline par llvmpipe ; 3 à 26 ms aux redémarrages suivants (cache de shaders de Godot).
 - **Passage d'une image au puits** : 17 à 21 µs en moyenne. Le puits de test lit un octet sur 256 ; c'est l'encodeur qui en fera le vrai travail.
 
+### Vrai GPU : Windows, NVIDIA (2 décembre 2026)
+
+Machine d'un membre de l'équipe : **GeForce RTX 5060 Ti** (Vulkan 1.4.357), Ryzen 7 5800X, Windows 11 (10.0.26200), Godot 4.6.3 officiel, scène `full` avec 300 objets, jeu plafonné à 60 i/s, capture à 30 i/s, 3 cycles de 10 s (+ 2 s de chauffe). Les trois phases sont données dans l'ordre.
+
+| Thread de rendu (µs) | Valeurs |
+|---|---|
+| Toute frame : moyenne | **3,4 / 3,4 / 3,4** |
+| Toute frame : p95 | 7,4 / 7,7 / 7,4 |
+| Par capture : moyenne | 6,0 / 6,3 / 6,2 |
+| Par capture : p95 | 8,1 / 8,1 / 7,8 |
+| Pire frame, démarrage compris | 128 / 51 / 61 |
+| Images capturées / perdues | 358, 359, 360 / **0** |
+
+- Le module coûte **3,4 µs par frame en moyenne**, soit 3 % du budget de 100 µs, et trois fois moins que sous llvmpipe. Les 128 µs ne se produisent qu'une fois, au tout premier démarrage.
+- **Thread principal** : aucun écart mesurable. Avec la capture, une frame prend en moyenne 1,09 ms, contre 1,15 ms sans (± 0,006 ms) : la différence est du bruit. Les premières frames après chaque `start()` (1,2 à 1,5 ms) sont les mêmes que les autres : **pas d'à-coup au démarrage**.
+- **Construction** (thread à part) : 63 ms au premier démarrage, puis 2 à 4 ms grâce au cache de shaders.
+- **Passage au puits** (thread de lecture) : 12 à 13 µs en moyenne.
+- La mémoire des images de capture est **cohérente et en cache** sur ce pilote : la lecture par le CPU est rapide, sans vidage de cache à faire.
+- Pour comparer : une simple copie de 3,7 Mo (une image RGBA 720p) prend 607 µs sur ce processeur. C'est l'ordre de grandeur que le chemin de V0 aurait coûté.
+
+Non mesuré sur cette machine : la qualité de l'image (`--static=1`, PSNR) et le thread de rendu séparé.
+
 ### Thread de rendu séparé
 
 Avec `--render-thread separate` : 354 à 360 captures par phase, aucune perdue, 15,6 à 21 µs par capture, et 0,2 ms au pire au démarrage.
@@ -54,6 +76,6 @@ Quand la fenêtre passe de 1280×720 à 800×800 pendant la capture (`--resize-m
 
 ## Reste à faire ailleurs
 
-- **Vrai GPU.** Une mesure sur une vraie machine confirmerait l'absence de coût caché. Commande dans `docs/v2-prototype-gpu.md`, avec `--mode=gpudirect`.
-- **Barrière GPU → CPU.** Le point déjà noté en V2 reste à vérifier sur les pilotes NVIDIA, AMD et Intel.
+- **Autres GPU.** Mesuré sur NVIDIA (ci-dessus). Restent AMD et Intel, et la qualité d'image (PSNR) sur un vrai GPU. Commande dans `docs/v2-prototype-gpu.md`, avec `--mode=gpudirect`.
+- **Barrière GPU → CPU.** Aucune image perdue ni erreur sur NVIDIA. Reste à vérifier sur les pilotes AMD et Intel.
 - **Fermeture pendant la construction.** Si le jeu quitte pendant les 0,1 s de construction, la fermeture attend la fin de la compilation du shader. L'interrompre ferait planter Godot.

@@ -1,9 +1,10 @@
 extends Node3D
 ## Playtrail Video demo: a small animated scene; F8 saves the last 20 seconds.
 ##
-## The demo only uses the public API (docs/api.md). This version of the module
-## has no H.264 encoder yet, so it reports itself unavailable. To see the whole
-## chain anyway, run a debug build with the test encoder:
+## The demo only uses the public API (docs/api.md). On Windows it records with
+## Media Foundation; on Linux the module has no H.264 encoder yet (V8), so it
+## reports itself unavailable. To see the whole chain anyway, run a debug build
+## with the test encoder:
 ##   godot --path . -- --test-encoder
 ## (internal hook, debug builds only; the clips are large, raw pictures).
 
@@ -50,7 +51,8 @@ func _unhandled_input(event: InputEvent) -> void:
 
 
 func _on_clip_saved(path: String, info: Dictionary) -> void:
-	_last_clip = "saved %s (%.1f s, %d KB)" % [path.get_file(), info.get("duration", 0.0), int(info.get("bytes", 0)) / 1024]
+	_last_clip = "saved %s (%.1f s, %d KB, %s)" % [path.get_file(), info.get("duration", 0.0),
+			int(info.get("bytes", 0)) / 1024, info.get("encoder", "?")]
 	_refresh()
 
 

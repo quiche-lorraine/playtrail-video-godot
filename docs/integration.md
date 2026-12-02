@@ -68,7 +68,7 @@ La scène `demo/clip_demo/` montre l'usage complet (F8). Dans un build de debug,
 | Capture Vulkan (Forward+, Mobile) | oui | oui |
 | Capture Direct3D 12 | à venir (V6) | — |
 | Capture Compatibility (OpenGL de bureau) | oui | oui |
-| Encodeur H.264 | Media Foundation : logiciel vérifié en CI, matériel à tester | à venir (V8, VA-API) |
+| Encodeur H.264 | Media Foundation : logiciel vérifié en CI, clip vérifié sur une machine NVIDIA ; AMD et Intel à tester | à venir (V8, VA-API) |
 
 Sous Linux, sans encodeur, le module répond `STATUS_UNAVAILABLE` (« no H.264 encoder in this version of the module ») : il ne fait rien, sans erreur. Sous Windows, il répond aussi `STATUS_UNAVAILABLE` sur une édition « N » sans Media Foundation.
 

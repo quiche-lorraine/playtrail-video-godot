@@ -37,7 +37,7 @@ Décidé après V0 (`docs/v0-mesures.md`) : la lecture asynchrone de Godot dépa
 
 **Sortie** : `docs/v2-prototype-gpu.md` avec les chiffres. **Arrêt et validation** : si le chemin B échoue ou dépasse le budget, on s'arrête pour décider avant de continuer.
 
-**Fait** : le chemin B tient le budget dans le conteneur (Vulkan logiciel). Une mesure sur un vrai GPU reste à faire.
+**Fait** : le chemin B tient le budget dans le conteneur (Vulkan logiciel), puis sur un vrai GPU (NVIDIA, voir `docs/v4-capture-vulkan.md`).
 
 ## V3 — API publique et machine d'états
 
@@ -63,7 +63,7 @@ Décidé après V0 (`docs/v0-mesures.md`) : la lecture asynchrone de Godot dépa
 
 **Acceptation** : moins de 0,1 ms par frame en moyenne sur le thread principal sur la machine de référence, sous 4.6 et 4.7, y compris la frame de démarrage ; images NV12 vérifiées (comparaison avec une capture de référence) ; aucune erreur des couches de validation Vulkan.
 
-**Fait** (`docs/v4-capture-vulkan.md`) : environ 10 µs par frame en moyenne, 0,4 ms au pire démarrage compris, PSNR de 39,2 dB, aucune erreur de validation. Mesuré sans vrai GPU (llvmpipe).
+**Fait** (`docs/v4-capture-vulkan.md`) : environ 10 µs par frame en moyenne, 0,4 ms au pire démarrage compris, PSNR de 39,2 dB, aucune erreur de validation, mesurés avec llvmpipe. Sur un vrai GPU (RTX 5060 Ti, Windows) : **3,4 µs par frame en moyenne**, 128 µs au pire, aucun écart sur le thread principal.
 
 ## V5 — Encodeur Windows (Media Foundation)
 
@@ -74,6 +74,8 @@ Décidé après V0 (`docs/v0-mesures.md`) : la lecture asynchrone de Godot dépa
 **Acceptation** : flux H.264 valide (vérifié par décodage en CI), sur au moins un encodeur matériel testé à la main et sur l'encodeur logiciel en CI.
 
 **Fait en partie** : en CI Windows (Godot 4.6.3 et 4.7.2), l'encodeur **logiciel** de Windows encode toutes les images de synthèse (207 sur 207, 4 à 5 ms par image sur son thread), en H.264 profil Main 1280×720, et `ffmpeg` décode les clips sans erreur. **Reste à tester à la main l'encodeur matériel** (NVIDIA, AMD, Intel), dont le pilotage asynchrone ne peut pas tourner en CI faute de GPU.
+
+Premier essai sur une vraie machine (2 décembre 2026 ; RTX 5060 Ti, Windows 11, Godot 4.6.3, rendu Vulkan) : la démo enregistre, F8 écrit le clip, et le clip se lit dans VLC. L'encodeur retenu par Windows n'a pas été relevé : la démo l'affiche désormais (`info.encoder`), pour confirmer que c'est bien l'encodeur matériel de NVIDIA.
 
 ## V6 — Capture Direct3D 12
 
@@ -162,4 +164,4 @@ Prises le 2 décembre 2026.
 - **Contrat de données vidéo. Validé tel quel** (`docs/propositions/contrat-video.md`), à reporter dans les dépôts `playtrail` et `playtrail-sdk-godot` par une session qui y travaille.
 - **V5. Développé et vérifié avec la CI Windows** (encodeur logiciel de Windows) ; l'encodeur matériel sera testé à la main.
 - **Ordre des tickets. V7 avant V5** : V5 (Windows) ne se teste pas dans le conteneur Linux ; il attend une machine Windows.
-- **Mesure sur un vrai GPU. Plus tard** : notée comme à faire dans `docs/v2-prototype-gpu.md` et `docs/v4-capture-vulkan.md`.
+- **Mesure sur un vrai GPU. Plus tard** : notée comme à faire dans `docs/v2-prototype-gpu.md` et `docs/v4-capture-vulkan.md`. Faite le 2 décembre 2026 pour Vulkan sur NVIDIA (`docs/v4-capture-vulkan.md`) ; restent AMD, Intel et OpenGL.
