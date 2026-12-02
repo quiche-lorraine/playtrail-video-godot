@@ -1,0 +1,17 @@
+#!/usr/bin/env python
+# Build script for the Playtrail Video GDExtension.
+# Usage: scons platform=<linux|windows> target=<template_debug|template_release>
+# The library is built against the Godot 4.6 API (oldest supported minor),
+# and loads in 4.6 and later.
+
+env = SConscript("godot-cpp/SConstruct", {"api_version": "4.6"})
+
+env.Append(CPPPATH=["src/"])
+sources = Glob("src/*.cpp")
+
+library = env.SharedLibrary(
+    "addons/playtrail_video/bin/libplaytrail_video{}{}".format(env["suffix"], env["SHLIBSUFFIX"]),
+    source=sources,
+)
+
+Default(library)

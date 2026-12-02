@@ -21,3 +21,4 @@ tools/v0/results/
 .vscode/
 .idea/
 .DS_Store
+.scons-cache/

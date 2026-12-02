@@ -1,0 +1,186 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    # Draft pull requests do not run the CI: mark the pull request
+    # "Ready for review" to start it.
+    types: [opened, synchronize, reopened, ready_for_review]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Build ${{ matrix.platform }} ${{ matrix.target }}
+    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-22.04, platform: linux, target: template_debug }
+          - { os: ubuntu-22.04, platform: linux, target: template_release }
+          - { os: windows-2025, platform: windows, target: template_debug }
+          - { os: windows-2025, platform: windows, target: template_release }
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          submodules: true
+          persist-credentials: false
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+
+      - name: Install SCons
+        run: pip install scons==4.11.1
+
+      - name: Cache the godot-cpp build
+        uses: actions/cache@v6
+        with:
+          path: .scons-cache
+          key: scons-${{ matrix.platform }}-${{ matrix.target }}-${{ hashFiles('.gitmodules', 'SConstruct') }}-${{ github.sha }}
+          restore-keys: scons-${{ matrix.platform }}-${{ matrix.target }}-${{ hashFiles('.gitmodules', 'SConstruct') }}-
+
+      # Ubuntu 22.04 is used on purpose: an older glibc makes the library load
+      # on more Linux distributions.
+      - name: Build
+        env:
+          SCONS_CACHE: ${{ github.workspace }}/.scons-cache
+        run: scons -j4 platform=${{ matrix.platform }} target=${{ matrix.target }} arch=x86_64
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: lib-${{ matrix.platform }}-${{ matrix.target }}
+          path: addons/playtrail_video/bin/
+          if-no-files-found: error
+
+  tests:
+    name: Tests (Godot ${{ matrix.godot }})
+    needs: build
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        # The two latest minor versions of Godot 4.
+        godot: ["4.6.3", "4.7.2"]
+    env:
+      GODOT_BIN: ${{ github.workspace }}/.ci/godot
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/download-artifact@v7
+        with:
+          name: lib-linux-template_debug
+          path: addons/playtrail_video/bin/
+
+      - name: Cache Godot
+        id: cache-godot
+        uses: actions/cache@v6
+        with:
+          path: .ci
+          key: godot-${{ matrix.godot }}-linux-x86_64
+
+      - name: Download Godot
+        if: steps.cache-godot.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p .ci
+          curl -sSfL -o .ci/godot.zip \
+            "https://github.com/godotengine/godot/releases/download/${{ matrix.godot }}-stable/Godot_v${{ matrix.godot }}-stable_linux.x86_64.zip"
+          unzip -q .ci/godot.zip -d .ci
+          mv ".ci/Godot_v${{ matrix.godot }}-stable_linux.x86_64" "$GODOT_BIN"
+          rm .ci/godot.zip
+
+      # The first import of a project that contains a GDExtension crashes the
+      # editor when it quits (upstream issue, also ignored by godot-cpp's own
+      # CI). It only happens in the editor, once: the import itself is done.
+      - name: Import project
+        run: '"$GODOT_BIN" --headless --import >/dev/null 2>&1 || true'
+
+      - name: Run tests
+        run: tests/run.sh "$GODOT_BIN"
+
+  archive:
+    name: Release archive
+    needs: build
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Archive contains only addons/playtrail_video
+        run: |
+          unexpected="$(git archive HEAD | tar -t | grep -v '^addons/$' | grep -v '^addons/playtrail_video/' || true)"
+          if [ -n "$unexpected" ]; then
+            echo "Unexpected files in the archive:"
+            echo "$unexpected"
+            exit 1
+          fi
+          git archive HEAD | tar -t | grep -q '^addons/playtrail_video/playtrail_video.gdextension$'
+
+      - uses: actions/download-artifact@v7
+        with:
+          pattern: lib-*
+          path: libs/
+          merge-multiple: true
+
+      - name: Build the archive
+        run: |
+          mkdir -p staging
+          git archive HEAD | tar -x -C staging
+          mkdir -p staging/addons/playtrail_video/bin
+          cp libs/* staging/addons/playtrail_video/bin/
+          # Every library the .gdextension names must be in the archive.
+          grep -oE 'bin/[^"]+' staging/addons/playtrail_video/playtrail_video.gdextension | while read -r f; do
+            test -f "staging/addons/playtrail_video/$f" || { echo "missing $f"; exit 1; }
+          done
+          (cd staging && zip -qr ../playtrail-video-godot.zip addons)
+          unzip -l playtrail-video-godot.zip
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: release-archive
+          path: playtrail-video-godot.zip
+
+  # release-please, on main once the checks pass: it keeps a release pull
+  # request up to date (CHANGELOG.md, version.txt), and when that pull
+  # request is merged, tags the version and publishes the GitHub release
+  # with the archive.
+  release:
+    name: Release
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: [tests, archive]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - uses: googleapis/release-please-action@v4
+        id: release
+        with:
+          # A pull request opened with GITHUB_TOKEN starts no workflow: a
+          # RELEASE_PLEASE_TOKEN secret, when set, lets the CI run on it.
+          token: ${{ secrets.RELEASE_PLEASE_TOKEN || secrets.GITHUB_TOKEN }}
+
+      - uses: actions/download-artifact@v7
+        if: steps.release.outputs.release_created == 'true'
+        with:
+          name: release-archive
+
+      - name: Attach the archive
+        if: steps.release.outputs.release_created == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.release.outputs.tag_name }}
+        run: |
+          mv playtrail-video-godot.zip "playtrail-video-godot-$TAG.zip"
+          gh release upload "$TAG" "playtrail-video-godot-$TAG.zip" --repo "$GITHUB_REPOSITORY"

@@ -1,0 +1,12 @@
+[configuration]
+
+entry_symbol = "playtrail_video_library_init"
+compatibility_minimum = "4.6"
+reloadable = false
+
+[libraries]
+
+windows.debug.x86_64 = "res://addons/playtrail_video/bin/libplaytrail_video.windows.template_debug.x86_64.dll"
+windows.release.x86_64 = "res://addons/playtrail_video/bin/libplaytrail_video.windows.template_release.x86_64.dll"
+linux.debug.x86_64 = "res://addons/playtrail_video/bin/libplaytrail_video.linux.template_debug.x86_64.so"
+linux.release.x86_64 = "res://addons/playtrail_video/bin/libplaytrail_video.linux.template_release.x86_64.so"
