@@ -70,9 +70,9 @@ Points connus :
 
 Pour mémoire, le chemin A (shader NV12 puis lecture par Godot) laissait encore deux copies de 1,4 Mo sur le thread de rendu.
 
-### 3.1 bis Direct3D 12 (Windows) **[à valider]**
+### 3.1 bis Direct3D 12 (Windows)
 
-Depuis Godot 4.6, les **nouveaux projets Windows utilisent Direct3D 12** par défaut ; Vulkan reste possible par réglage. Le chemin ci-dessus ne couvre que Vulkan. La même méthode s'applique à D3D12 : une ressource créée par l'extension (`ID3D12Resource` partageable), confiée à Godot par `texture_create_from_extension()`, écrite par le même shader de calcul, puis ouverte par D3D11 et passée **directement** à l'encodeur matériel de Media Foundation, sans copie CPU. À ajouter au plan (question Q5 de `docs/plan-v1.md`).
+Depuis Godot 4.6, les **nouveaux projets Windows utilisent Direct3D 12** par défaut ; Vulkan reste possible par réglage. Le chemin ci-dessus ne couvre que Vulkan. La même méthode s'applique à D3D12 : une ressource créée par l'extension (`ID3D12Resource` partageable), confiée à Godot par `texture_create_from_extension()`, écrite par le même shader de calcul, puis ouverte par D3D11 et passée **directement** à l'encodeur matériel de Media Foundation, sans copie CPU. Ticket V6 du plan (décision Q5).
 
 ### 3.2 Rendu Compatibility (OpenGL)
 

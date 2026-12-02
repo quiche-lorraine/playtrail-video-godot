@@ -14,6 +14,8 @@
 #include <godot_cpp/variant/typed_array.hpp>
 #include <godot_cpp/variant/utility_functions.hpp>
 
+#include "warn_once.h"
+
 using namespace godot;
 
 namespace playtrail {
@@ -171,7 +173,7 @@ void GpuCapture::_fail(const String &p_reason) {
 	if (!failed) {
 		failed = true;
 		failure_reason = p_reason;
-		UtilityFunctions::push_warning("PlaytrailVideo: capture disabled for this session (" + p_reason + ").");
+		warn_once("capture disabled for this session (" + p_reason + ").");
 	}
 	if (active.load()) {
 		stop_requested = true;

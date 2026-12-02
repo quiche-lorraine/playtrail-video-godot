@@ -23,11 +23,19 @@ echo "== $("$GODOT" --version) =="
 echo "-- with the addon"
 run "$ROOT" res://tests/test_extension.gd
 # Rule: an error disables capture and is reported by a single warning.
-warnings="$(grep -c "WARNING: PlaytrailVideo" <<<"$LAST_OUT" || true)"
-if [ "$warnings" -gt 1 ]; then
-  echo "FAIL - $warnings PlaytrailVideo warnings, at most one expected"
-  status=1
-fi
+check_single_warning() {
+  local warnings
+  warnings="$(grep -c "WARNING: PlaytrailVideo" <<<"$LAST_OUT" || true)"
+  if [ "$warnings" -gt 1 ]; then
+    echo "FAIL - $warnings PlaytrailVideo warnings, at most one expected"
+    status=1
+  fi
+}
+check_single_warning
+
+echo "-- public API"
+run "$ROOT" res://tests/test_api.gd
+check_single_warning
 
 echo "-- without the addon"
 TMP="$(mktemp -d)"

@@ -39,10 +39,11 @@ Décidé après V0 (`docs/v0-mesures.md`) : la lecture asynchrone de Godot dépa
 
 **Fait** : le chemin B tient le budget dans le conteneur (Vulkan logiciel). Une mesure sur un vrai GPU reste à faire.
 
-## V3 — API publique et machine d'états ⏸ (API et contrat à reconfirmer avant de commencer)
+## V3 — API publique et machine d'états
 
-- L'API validée (`docs/propositions/api-gdscript.md` → `docs/api.md`).
-- États `UNAVAILABLE`, `IDLE`, `RECORDING`, `DISABLED`, transitions, `status_changed`, avertissement unique.
+- L'API validée le 2 décembre 2026 (`docs/propositions/api-gdscript.md` → `docs/api.md`).
+- États `UNAVAILABLE`, `IDLE`, `RECORDING`, `PAUSED`, `DISABLED`, transitions, `status_changed`, avertissement unique.
+- `save_clip()` rend son chemin tout de suite, et un thread d'écriture émet `clip_saved` ou `clip_failed`. Le vrai MP4 arrive en V7.
 - Réglages validés et bornés (valeurs hors limites ramenées aux bornes, avec avertissement).
 - Protections (Q3) : refus sans l'étiquette `playtest` et dans l'éditeur, sauf réglage explicite.
 - Source et encodeur factices pour les tests (images unies, « paquets » synthétiques).
@@ -70,7 +71,17 @@ Décidé après V0 (`docs/v0-mesures.md`) : la lecture asynchrone de Godot dépa
 
 **Acceptation** : flux H.264 valide (vérifié par décodage en CI), sur au moins un encodeur matériel testé à la main et sur l'encodeur logiciel en CI.
 
-## V6 — Tampon circulaire, muxer MP4 et `save_clip`
+## V6 — Capture Direct3D 12
+
+Ajouté le 2 décembre 2026 (Q5) : depuis Godot 4.6, les nouveaux projets Windows utilisent Direct3D 12 par défaut.
+
+- Même méthode que V4 : une ressource partageable créée par l'extension (`ID3D12Resource`), confiée à Godot par `texture_create_from_extension()`, écrite par le shader NV12.
+- Passage à Media Foundation sans copie CPU (ressource ouverte par D3D11, `IMFDXGIDeviceManager`).
+- Même budget, mêmes protections que V4.
+
+**Acceptation** : comme V4, sous Direct3D 12 ; clip vérifié sur au moins un encodeur matériel testé à la main.
+
+## V7 — Tampon circulaire, muxer MP4 et `save_clip`
 
 - `PacketRing` (30 s par défaut), alignement sur les IDR.
 - Muxer MP4 minimal, écriture en `.tmp` puis renommage, thread d'écriture.
@@ -78,30 +89,30 @@ Décidé après V0 (`docs/v0-mesures.md`) : la lecture asynchrone de Godot dépa
 
 **Acceptation** : un clip de 10 s demandé après 60 s de jeu dure entre 10 et 12 s, se lit dans un lecteur standard et passe une validation (`ffprobe` en CI, outil de test seulement, pas livré).
 
-## V7 — Encodeur Linux (VA-API)
+## V8 — Encodeur Linux (VA-API)
 
 - `libva` chargée dynamiquement, choix du périphérique et du point d'entrée, écriture des en-têtes H.264.
 - Indisponible proprement sans VA-API ou sans profil H.264.
 
 **Acceptation** : flux valide sur Intel (iHD) et AMD (Mesa) testés à la main ; en CI, le chemin « indisponible » est testé.
 
-## V8 — Garde-fous de performance et de fermeture
+## V9 — Garde-fous de performance et de fermeture
 
 - `PerfGuard` : budget du thread principal, chute des fps du jeu : pause puis reprise automatique, et arrêt pour la session après trois arrêts (Q4).
 - Fermeture sans blocage : drapeau d'arrêt, attente bornée, threads détachés, bibliothèque épinglée.
 
 **Acceptation** : test de fermeture pendant un encodage et pendant l'écriture d'un clip, sans attente mesurable ; test de chute de fps simulée.
 
-## V9 — Mode segments
+## V10 — Mode segments
 
 - `segment_seconds` : fichiers successifs coupés sur les IDR, avec `clip_saved` pour chacun.
 
-## V10 — Capture Compatibility (OpenGL)
+## V11 — Capture Compatibility (OpenGL)
 
 - PBO + `glFenceSync`, réduction par `glBlitFramebuffer`, conversion NV12.
 - Mesure du coût avec la scène de mesure en Compatibility.
 
-## V11 — Démo, intégration et documentation
+## V12 — Démo, intégration et documentation
 
 - Scène de démo : un jeu minimal avec F8 qui enregistre un clip.
 - `docs/api.md`, `docs/integration.md` : préréglages d'export « Playtest » et « Release », filtre d'export, vérification que le build Release ne contient aucun code natif.
@@ -127,7 +138,7 @@ Prises le 2 décembre 2026.
 - **Q4 — Chute des fps. Tranchée : pause et reprise automatique**, avec au plus trois arrêts par session avant l'arrêt définitif.
 - **Plan après V0. Tranché : capture directe sur le GPU (chemin B)**, avec le prototype V2 avant l'API.
 - **Dépendance Vulkan-Headers. Tranchée : acceptée.** En-têtes officiels de Khronos (Apache-2.0, certains fichiers Apache-2.0 ou MIT), en sous-module, utilisés seulement à la compilation, absents de l'archive publiée.
-
-## Questions ouvertes
-
-- **Q5 — Direct3D 12 sous Windows.** Depuis Godot 4.6, les nouveaux projets Windows utilisent Direct3D 12 par défaut. Le chemin Vulkan ne les couvre pas. Proposition : un ticket « Capture Direct3D 12 » après V4 (même méthode, ressource partageable confiée à Godot, passée sans copie à Media Foundation). Sans lui, le module serait indisponible sur la plupart des jeux 4.6+ sous Windows.
+- **Q5 — Direct3D 12. Tranchée : un ticket après la capture Vulkan** (V6, après l'encodeur Media Foundation dont il dépend).
+- **API GDScript. Validée telle quelle** (`docs/api.md`).
+- **Réglages par défaut. Validés** : 720p, 30 i/s, 3 Mbit/s au plus, 30 s en mémoire, 500 Mo au plus sur disque ; clips de 20 s côté SDK.
+- **Release 0.1.0. Attendre l'API utilisable** : la PR de release reste ouverte.

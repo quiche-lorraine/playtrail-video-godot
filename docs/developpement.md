@@ -29,7 +29,7 @@ Le script vérifie l'extension dans le projet, puis qu'un projet **sans** `addon
 - Ça ne touche ni le jeu lancé, ni un jeu exporté : seulement l'éditeur, une fois, à la fermeture, l'import étant déjà fait.
 - Notre CI ignore donc le code de sortie de l'import, et lance les tests ensuite.
 
-À suivre en amont ; à signaler aux studios dans la documentation d'intégration (V11).
+À suivre en amont ; à signaler aux studios dans la documentation d'intégration (V12).
 
 ## CI et releases
 
