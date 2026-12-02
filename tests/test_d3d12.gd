@@ -55,7 +55,13 @@ func _check_capture() -> void:
 	_check(stats.get("driver") == "d3d12", "captured through Direct3D 12")
 	_check(not stats.get("failed", true), "no capture failure (%s)" % stats.get("failure_reason"))
 	_check(int(stats.get("frames_read", 0)) > 0, "frames read back by the CPU (%d)" % int(stats.get("frames_read", 0)))
-	_check(int(stats.get("d3d12_read_failures", 1)) == 0, "no ReadFromSubresource failure")
+	var expected_readback := "cpu_heap" if stats.get("d3d12_uma", false) else "copy_queue"
+	var forced := OS.get_environment("PLAYTRAIL_VIDEO_D3D12_READBACK")
+	if not forced.is_empty():
+		expected_readback = forced
+	_check(stats.get("d3d12_readback") == expected_readback,
+			"read back with %s (%s, uma: %s)" % [expected_readback, stats.get("d3d12_readback"), stats.get("d3d12_uma")])
+	_check(int(stats.get("d3d12_read_failures", 1)) == 0, "no read-back failure")
 	var img: Image = _video._test_get_last_frame()
 	_check(img != null, "a captured frame")
 	if img != null:

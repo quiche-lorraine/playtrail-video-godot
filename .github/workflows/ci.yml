@@ -163,6 +163,13 @@ jobs:
       - name: Capture with Direct3D 12
         run: bash tests/check_windows_run.sh "$GODOT_BIN" --path . --rendering-driver d3d12 --audio-driver Dummy --resolution 1280x720 -s res://tests/test_d3d12.gd -- --require-d3d12
 
+      # WARP has unified memory, so the step above reads frames from a heap in
+      # system memory; discrete GPUs use a copy queue instead: forced here.
+      - name: Capture with Direct3D 12 (copy queue)
+        env:
+          PLAYTRAIL_VIDEO_D3D12_READBACK: copy_queue
+        run: bash tests/check_windows_run.sh "$GODOT_BIN" --path . --rendering-driver d3d12 --audio-driver Dummy --resolution 1280x720 -s res://tests/test_d3d12.gd -- --require-d3d12
+
   archive:
     name: Release archive
     needs: build
