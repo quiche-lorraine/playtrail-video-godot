@@ -50,7 +50,11 @@ check_clips() {
   while read -r _ duration clip; do
     probe="$(ffprobe -v error -select_streams v:0 -show_entries stream=codec_name,width,height \
       -show_entries format=duration -of default=noprint_wrappers=1 "$clip" 2>&1 </dev/null)" || true
-    errors="$(ffmpeg -nostdin -v error -i "$clip" -f null - 2>&1)" || true
+    # Variable frame rate: decoded with the clip's own timestamps, which must
+    # strictly increase.
+    errors="$(ffmpeg -nostdin -v error -i "$clip" -fps_mode passthrough -enc_time_base:v demux -f null - 2>&1)" || true
+    errors+="$(ffprobe -v error -select_streams v:0 -show_entries packet=dts -of csv=p=0 "$clip" </dev/null \
+      | awk 'NR > 1 && $1 <= prev { print "dts " $1 " after " prev; exit } { prev = $1 }')" || true
     actual="$(sed -n 's/^duration=//p' <<<"$probe")"
     if grep -q "codec_name=h264" <<<"$probe" && [ -z "$errors" ] \
         && awk -v a="$actual" -v b="$duration" 'BEGIN { d = a - b; exit !(d < 0.1 && d > -0.1) }'; then

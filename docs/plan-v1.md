@@ -87,6 +87,8 @@ Ajouté le 2 décembre 2026 (Q5) : depuis Godot 4.6, les nouveaux projets Window
 
 **Acceptation** : comme V4, sous Direct3D 12 ; clip vérifié sur au moins un encodeur matériel testé à la main.
 
+**Fait en CI** (`docs/v6-capture-d3d12.md`) : sur WARP (GPU logiciel de Windows), PSNR de 41,6 dB face à la capture de Godot, aucune image perdue, et un clip du pipeline par défaut décodé sans erreur, sur 4.6.3 et 4.7.2. Écart avec le plan : les images passent par le CPU (thread de lecture) avant Media Foundation, comme avec Vulkan ; le passage sans copie reste une optimisation possible. **Reste à tester sur une vraie machine** (coût, encodeur matériel).
+
 ## V7 — Tampon circulaire, muxer MP4 et `save_clip`
 
 - `PacketRing` (30 s par défaut), alignement sur les IDR.

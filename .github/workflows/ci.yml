@@ -114,10 +114,11 @@ jobs:
       - name: Run tests
         run: tests/run.sh "$GODOT_BIN"
 
-  # The Media Foundation encoder (V5), on a Windows runner: Windows' own
-  # software H.264 encoder (no GPU there). Hardware encoders are checked by hand.
+  # The Media Foundation encoder (V5) and the Direct3D 12 capture (V6), on a
+  # Windows runner: Windows' own software H.264 encoder and WARP (no GPU
+  # there). Hardware encoders and GPUs are checked by hand.
   tests-windows:
-    name: Windows encoder (Godot ${{ matrix.godot }})
+    name: Windows (Godot ${{ matrix.godot }})
     needs: build
     runs-on: windows-2025
     strategy:
@@ -153,20 +154,14 @@ jobs:
         run: '"$GODOT_BIN" --headless --import >/dev/null 2>&1 || true'
 
       - name: Encode with Media Foundation
-        run: |
-          out="$("$GODOT_BIN" --headless --path . -s res://tests/test_mf.gd 2>&1)" || status=$?
-          echo "$out"
-          [ "${status:-0}" -eq 0 ] || exit 1
-          if grep -qE "^(ERROR|SCRIPT ERROR)" <<<"$out"; then echo "FAIL - errors in the output"; exit 1; fi
-          export PATH="$PATH:/c/ProgramData/chocolatey/bin"
-          grep '^CLIP ' <<<"$out" | while read -r _ duration clip; do
-            clip="$(cygpath -u "$clip" 2>/dev/null || echo "$clip")"
-            ffprobe -v error -select_streams v:0 -show_entries stream=codec_name,width,height,profile \
-              -show_entries format=duration -of default=noprint_wrappers=1 "$clip" </dev/null
-            errors="$(ffmpeg -nostdin -v error -i "$clip" -f null - 2>&1)"
-            [ -z "$errors" ] || { echo "FAIL - decoding errors: $errors"; exit 1; }
-            echo "ok   - $(basename "$clip") decodes cleanly"
-          done
+        run: bash tests/check_windows_run.sh "$GODOT_BIN" --headless --path . -s res://tests/test_mf.gd
+
+      # The Direct3D 12 capture (V6), with a window, on WARP (the runner's
+      # software GPU; no sound card, hence the dummy audio driver): the
+      # captured frame against the screen, then a clip through the module's
+      # default pipeline.
+      - name: Capture with Direct3D 12
+        run: bash tests/check_windows_run.sh "$GODOT_BIN" --path . --rendering-driver d3d12 --audio-driver Dummy --resolution 1280x720 -s res://tests/test_d3d12.gd -- --require-d3d12
 
   archive:
     name: Release archive

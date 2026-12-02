@@ -62,7 +62,7 @@ bool GlCapture::check_supported(String &r_reason) {
 	return true;
 }
 
-void GlCapture::start(const VulkanCapture::Settings &p_settings, RID p_viewport, FrameSink p_sink, FailureCallback p_on_failure) {
+void GlCapture::start(const GpuCapture::Settings &p_settings, RID p_viewport, FrameSink p_sink, FailureCallback p_on_failure) {
 	std::lock_guard<std::mutex> lock(request_mutex);
 	settings = p_settings;
 	viewport = p_viewport;
@@ -125,7 +125,7 @@ bool GlCapture::_initialize() {
 		}
 	}
 	RenderingServer *rs = RenderingServer::get_singleton();
-	VulkanCapture::Settings s;
+	GpuCapture::Settings s;
 	RID vp;
 	{
 		std::lock_guard<std::mutex> lock(request_mutex);

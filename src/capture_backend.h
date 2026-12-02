@@ -36,7 +36,7 @@ public:
 	}
 
 private:
-	VulkanCapture capture;
+	GpuCapture capture;
 	std::atomic<uint64_t> sink_frames{ 0 };
 	std::atomic<uint64_t> sink_checksum{ 0 };
 };

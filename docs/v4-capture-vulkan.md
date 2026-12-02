@@ -1,6 +1,6 @@
 # V4 — Capture Vulkan
 
-La capture directe validée par le prototype V2 devient le composant définitif (`src/gpu_capture.*`, classe `VulkanCapture`). Le principe est décrit dans `docs/architecture.md` §3.1 ; ce ticket ajoute :
+La capture directe validée par le prototype V2 devient le composant définitif (`src/gpu_capture.*`, classe `VulkanCapture`, devenue `GpuCapture` en V6). Le principe est décrit dans `docs/architecture.md` §3.1 ; ce ticket ajoute :
 
 - **Aucun à-coup au démarrage.** Les images de capture, la compilation du shader (GLSL vers SPIR-V) et la création du pipeline se font sur un **thread de construction**. Les fonctions `RenderingDevice` concernées sont protégées par un verrou dans Godot, pas réservées au thread de rendu. Le thread de rendu ne fait que de petites étapes : lire les identifiants Vulkan au départ, vérifier que la construction est finie, puis confier les images à Godot.
 - **Taille fixe et bandes noires.** La taille de sortie est fixée au démarrage, car un encodeur ne peut pas en changer. Si le viewport change de taille ou de proportions, l'image garde ses proportions dans la sortie, avec des bandes noires. Le décalage reste pair pour que la couleur (sous-échantillonnée 2×2) reste alignée.

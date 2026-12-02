@@ -20,21 +20,21 @@
 #include <godot_cpp/variant/string.hpp>
 
 #include "gl_api.h"
-#include "gpu_capture.h" // DurationHistogram, VulkanCapture::FrameSink
+#include "gpu_capture.h" // DurationHistogram, GpuCapture::FrameSink
 
 namespace playtrail {
 
 class GlCapture {
 public:
-	using FrameSink = VulkanCapture::FrameSink;
-	using FailureCallback = VulkanCapture::FailureCallback;
+	using FrameSink = GpuCapture::FrameSink;
+	using FailureCallback = GpuCapture::FailureCallback;
 
 	~GlCapture();
 
 	// Main thread, cheap: is the Compatibility renderer running on desktop OpenGL?
 	static bool check_supported(godot::String &r_reason);
 
-	void start(const VulkanCapture::Settings &p_settings, godot::RID p_viewport, FrameSink p_sink, FailureCallback p_on_failure);
+	void start(const GpuCapture::Settings &p_settings, godot::RID p_viewport, FrameSink p_sink, FailureCallback p_on_failure);
 	void stop() { wanted = false; }
 	void set_paused(bool p_paused) { paused = p_paused; }
 	void halve_rate() { rate_divisor.store(rate_divisor.load() * 2); }
@@ -89,7 +89,7 @@ private:
 	std::atomic<bool> paused{ false };
 	std::atomic<int> rate_divisor{ 1 };
 	std::mutex request_mutex;
-	VulkanCapture::Settings settings;
+	GpuCapture::Settings settings;
 	godot::RID viewport;
 	FrameSink sink;
 	FailureCallback on_failure;

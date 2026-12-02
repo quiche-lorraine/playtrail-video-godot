@@ -419,13 +419,14 @@ void PlaytrailVideo::_test_use_capture_backend() {
 void PlaytrailVideo::_test_use_test_encoder(const String &p_source) {
 	// The whole pipeline (source, encoder, ring buffer, MP4) with the test
 	// encoder: "synthetic" frames (headless), or the game's viewport through
-	// the "vulkan" or "opengl" capture.
+	// the "gpu" capture (RenderingDevice: "vulkan" and "d3d12" are the same
+	// source) or the "opengl" one.
 	if (status == STATUS_RECORDING || status == STATUS_PAUSED || status == STATUS_DISABLED) {
 		return;
 	}
 	std::unique_ptr<playtrail::FrameSource> source;
-	if (p_source == "vulkan") {
-		source = std::make_unique<playtrail::VulkanFrameSource>();
+	if (p_source == "gpu" || p_source == "vulkan" || p_source == "d3d12") {
+		source = std::make_unique<playtrail::RdFrameSource>();
 	} else if (p_source == "opengl") {
 		source = std::make_unique<playtrail::GlFrameSource>();
 	} else {
@@ -442,8 +443,8 @@ void PlaytrailVideo::_test_use_pipeline(const String &p_source, const String &p_
 		return;
 	}
 	std::unique_ptr<playtrail::FrameSource> source;
-	if (p_source == "vulkan") {
-		source = std::make_unique<playtrail::VulkanFrameSource>();
+	if (p_source == "gpu" || p_source == "vulkan" || p_source == "d3d12") {
+		source = std::make_unique<playtrail::RdFrameSource>();
 	} else if (p_source == "opengl") {
 		source = std::make_unique<playtrail::GlFrameSource>();
 	} else if (p_source == "auto") {

@@ -86,6 +86,10 @@ void release_activates(IMFActivate **p_activates, UINT32 p_count) {
 	CoTaskMemFree(p_activates);
 }
 
+// IID of ICodecAPI, spelled out: MinGW declares the interface without its
+// IID (__uuidof), and MSVC would need strmiids.lib for IID_ICodecAPI.
+const IID IID_CODEC_API = { 0x901db4c7, 0x31ce, 0x41a2, { 0x85, 0xdc, 0x8f, 0xa0, 0xbf, 0x41, 0xb8, 0xda } };
+
 void set_codec_value(ICodecAPI *p_api, const GUID &p_key, ULONG p_value) {
 	VARIANT v;
 	std::memset(&v, 0, sizeof(v)); // VariantInit would need oleaut32
@@ -197,7 +201,7 @@ bool MfEncoder::open(const Config &p_config, godot::String &r_error) {
 
 			// Bitrate cap, a key frame every interval, no B frames, low latency.
 			ComPtr<ICodecAPI> codec;
-			if (SUCCEEDED(transform.As(&codec)) && codec) {
+			if (SUCCEEDED(transform->QueryInterface(IID_CODEC_API, reinterpret_cast<void **>(codec.GetAddressOf()))) && codec) {
 				set_codec_value(codec.Get(), CODECAPI_AVEncCommonRateControlMode, eAVEncCommonRateControlMode_CBR);
 				set_codec_value(codec.Get(), CODECAPI_AVEncCommonMeanBitRate, ULONG(p_config.max_bitrate_kbps) * 1000);
 				set_codec_value(codec.Get(), CODECAPI_AVEncMPVGOPSize, ULONG(std::max(1, p_config.fps * p_config.keyframe_interval_msec / 1000)));

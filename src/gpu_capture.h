@@ -1,12 +1,15 @@
 #pragma once
 
-// Direct GPU capture of the main viewport on Vulkan (docs/architecture.md §3.1).
+// Direct GPU capture of the main viewport on Vulkan and Direct3D 12
+// (docs/architecture.md §3.1).
 //
 // On the render thread, once per captured frame, a compute shader samples the
 // viewport texture and writes an NV12 image (BT.709, limited range) into one
-// of a few images that the extension owns: linear tiling, host-visible memory,
-// wrapped for Godot with RenderingDevice::texture_create_from_extension().
-// Godot records the dispatch in its own frame and handles the barriers.
+// of a few images that the extension owns and the CPU can read (Vulkan:
+// linear tiling, host-visible memory; Direct3D 12: custom heap in system
+// memory, see capture_images.h), wrapped for Godot with
+// RenderingDevice::texture_create_from_extension(). Godot records the dispatch
+// in its own frame and handles the barriers.
 //
 // The render thread never waits and never does heavy work:
 // - start-up (Vulkan images, SPIR-V compilation, pipeline) runs on a builder
@@ -29,7 +32,7 @@
 #include <godot_cpp/variant/rid.hpp>
 #include <godot_cpp/variant/string.hpp>
 
-#include "vk_api.h"
+#include "capture_images.h"
 
 namespace playtrail {
 
@@ -52,7 +55,7 @@ private:
 	std::atomic<int64_t> max_nsec{ 0 };
 };
 
-class VulkanCapture {
+class GpuCapture {
 public:
 	struct Settings {
 		int height = 720;
@@ -67,10 +70,10 @@ public:
 	// Called once, from the render thread, when capture fails for good.
 	using FailureCallback = std::function<void(const godot::String &)>;
 
-	VulkanCapture() = default;
-	~VulkanCapture();
+	GpuCapture() = default;
+	~GpuCapture();
 
-	// Main thread, cheap: is there a Vulkan RenderingDevice at all?
+	// Main thread, cheap: is there a RenderingDevice on a supported driver?
 	static bool check_supported(godot::String &r_reason);
 
 	// Main thread. Capture starts on the next frames, without waiting.
@@ -121,11 +124,6 @@ private:
 	};
 
 	struct Slot {
-		VkImage image = VK_NULL_HANDLE;
-		VkDeviceMemory memory = VK_NULL_HANDLE;
-		uint8_t *mapped = nullptr;
-		VkDeviceSize offset = 0;
-		VkDeviceSize row_pitch = 0;
 		godot::RID texture;
 		godot::RID uniform_set;
 		godot::RID uniform_set_source;
@@ -141,7 +139,7 @@ private:
 	void _update_content_rect(int p_source_width, int p_source_height);
 	bool _record_capture(Slot &p_slot, const godot::RID &p_source);
 	void _release_rd_resources();
-	void _destroy_vk_objects();
+	void _destroy_images();
 	void _reader_loop();
 
 	// Main thread requests.
@@ -158,10 +156,8 @@ private:
 	bool failed = false;
 	godot::String failure_reason;
 	godot::RenderingDevice *rd = nullptr;
-	VkApi vk;
-	VkInstance instance = VK_NULL_HANDLE;
-	VkPhysicalDevice physical = VK_NULL_HANDLE;
-	VkDevice device = VK_NULL_HANDLE;
+	godot::String driver;
+	std::unique_ptr<CaptureImages> images; // created on the render thread, filled by the builder
 	int width = 0;
 	int height = 0;
 	int source_width = 0;
@@ -181,8 +177,6 @@ private:
 	godot::RID shader;
 	godot::RID pipeline;
 	godot::RID sampler;
-	bool memory_coherent = false;
-	bool memory_cached = false;
 	std::unique_ptr<Slot[]> slots;
 	int slot_count = 0;
 

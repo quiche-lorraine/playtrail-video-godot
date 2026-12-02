@@ -82,6 +82,25 @@ void main() {
 
 } // namespace
 
+// --- CaptureImages -----------------------------------------------------------
+
+std::unique_ptr<CaptureImages> make_vulkan_capture_images();
+#ifdef _WIN32
+std::unique_ptr<CaptureImages> make_d3d12_capture_images();
+#endif
+
+std::unique_ptr<CaptureImages> make_capture_images(const String &p_driver) {
+	if (p_driver == "vulkan") {
+		return make_vulkan_capture_images();
+	}
+#ifdef _WIN32
+	if (p_driver == "d3d12") {
+		return make_d3d12_capture_images();
+	}
+#endif
+	return nullptr;
+}
+
 // --- DurationHistogram -------------------------------------------------------
 
 void DurationHistogram::add(int64_t p_nsec) {
@@ -130,27 +149,33 @@ double DurationHistogram::percentile_usec(double p_fraction) const {
 	return (BUCKETS)*0.1;
 }
 
-// --- VulkanCapture -----------------------------------------------------------
+// --- GpuCapture --------------------------------------------------------------
 
-VulkanCapture::~VulkanCapture() {
+GpuCapture::~GpuCapture() {
 	shutdown();
 }
 
-bool VulkanCapture::check_supported(String &r_reason) {
+bool GpuCapture::check_supported(String &r_reason) {
 	RenderingServer *rs = RenderingServer::get_singleton();
 	if (rs == nullptr || rs->get_rendering_device() == nullptr) {
 		r_reason = "no RenderingDevice, the Compatibility renderer is not supported yet";
 		return false;
 	}
-	if (rs->get_current_rendering_driver_name() != "vulkan") {
-		r_reason = "rendering driver '" + rs->get_current_rendering_driver_name() + "' is not supported yet";
+	const String name = rs->get_current_rendering_driver_name();
+#ifdef _WIN32
+	const bool supported = name == "vulkan" || name == "d3d12";
+#else
+	const bool supported = name == "vulkan";
+#endif
+	if (!supported) {
+		r_reason = "rendering driver '" + name + "' is not supported yet";
 		return false;
 	}
 	r_reason = "";
 	return true;
 }
 
-void VulkanCapture::start(const Settings &p_settings, RID p_viewport, FrameSink p_sink, FailureCallback p_on_failure) {
+void GpuCapture::start(const Settings &p_settings, RID p_viewport, FrameSink p_sink, FailureCallback p_on_failure) {
 	std::lock_guard<std::mutex> lock(request_mutex);
 	settings = p_settings;
 	viewport = p_viewport;
@@ -169,11 +194,11 @@ void VulkanCapture::start(const Settings &p_settings, RID p_viewport, FrameSink 
 	wanted = true;
 }
 
-void VulkanCapture::stop() {
+void GpuCapture::stop() {
 	wanted = false;
 }
 
-void VulkanCapture::_fail(const String &p_reason) {
+void GpuCapture::_fail(const String &p_reason) {
 	if (!failed) {
 		failed = true;
 		failure_reason = p_reason;
@@ -189,7 +214,7 @@ void VulkanCapture::_fail(const String &p_reason) {
 	wanted = false;
 }
 
-void VulkanCapture::_prepare() {
+void GpuCapture::_prepare() {
 	RenderingServer *rs = RenderingServer::get_singleton();
 	String reason;
 	if (!check_supported(reason)) {
@@ -197,11 +222,12 @@ void VulkanCapture::_prepare() {
 		return;
 	}
 	rd = rs->get_rendering_device();
-	instance = reinterpret_cast<VkInstance>(rd->get_driver_resource(RenderingDevice::DRIVER_RESOURCE_TOPMOST_OBJECT, RID(), 0));
-	physical = reinterpret_cast<VkPhysicalDevice>(rd->get_driver_resource(RenderingDevice::DRIVER_RESOURCE_PHYSICAL_DEVICE, RID(), 0));
-	device = reinterpret_cast<VkDevice>(rd->get_driver_resource(RenderingDevice::DRIVER_RESOURCE_LOGICAL_DEVICE, RID(), 0));
-	if (instance == VK_NULL_HANDLE || physical == VK_NULL_HANDLE || device == VK_NULL_HANDLE) {
-		_fail("Vulkan handles not available");
+	driver = rs->get_current_rendering_driver_name();
+	images = make_capture_images(driver);
+	String error = "rendering driver '" + driver + "' is not supported yet";
+	if (!images || !images->init(rd, error)) {
+		images.reset();
+		_fail(error);
 		return;
 	}
 
@@ -239,11 +265,11 @@ void VulkanCapture::_prepare() {
 
 	builder_done = false;
 	builder_error = "";
-	builder = std::thread(&VulkanCapture::_build, this);
+	builder = std::thread(&GpuCapture::_build, this);
 	phase = PHASE_BUILDING;
 }
 
-void VulkanCapture::_build() {
+void GpuCapture::_build() {
 	const int64_t t0 = now_usec();
 	auto finish = [&](const String &p_error) {
 		builder_error = p_error;
@@ -251,98 +277,13 @@ void VulkanCapture::_build() {
 		builder_done.store(true, std::memory_order_release);
 	};
 
-	if (!vk.load(instance, device)) {
-		finish("Vulkan entry points not found");
-		return;
-	}
-
 	// The destination: R8, width x height * 3 / 2 (Y plane, then interleaved UV).
-	VkFormatProperties format_properties = {};
-	vk.GetPhysicalDeviceFormatProperties(physical, VK_FORMAT_R8_UNORM, &format_properties);
-	if (!(format_properties.linearTilingFeatures & VK_FORMAT_FEATURE_STORAGE_IMAGE_BIT)) {
-		finish("linear storage images are not supported by this GPU");
+	String error;
+	if (!images->create(slot_count, width, height * 3 / 2, error)) {
+		finish(error);
 		return;
 	}
-	const uint32_t image_h = uint32_t(height * 3 / 2);
-	VkImageFormatProperties image_properties = {};
-	if (vk.GetPhysicalDeviceImageFormatProperties(physical, VK_FORMAT_R8_UNORM, VK_IMAGE_TYPE_2D, VK_IMAGE_TILING_LINEAR,
-				VK_IMAGE_USAGE_STORAGE_BIT, 0, &image_properties) != VK_SUCCESS ||
-			image_properties.maxExtent.width < uint32_t(width) || image_properties.maxExtent.height < image_h) {
-		finish("linear storage image of this size not supported");
-		return;
-	}
-	VkPhysicalDeviceMemoryProperties memory_properties = {};
-	vk.GetPhysicalDeviceMemoryProperties(physical, &memory_properties);
-
 	slots.reset(new Slot[slot_count]);
-	for (int i = 0; i < slot_count; i++) {
-		Slot &slot = slots[i];
-		VkImageCreateInfo image_info = {};
-		image_info.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO;
-		image_info.imageType = VK_IMAGE_TYPE_2D;
-		image_info.format = VK_FORMAT_R8_UNORM;
-		image_info.extent = { uint32_t(width), image_h, 1 };
-		image_info.mipLevels = 1;
-		image_info.arrayLayers = 1;
-		image_info.samples = VK_SAMPLE_COUNT_1_BIT;
-		image_info.tiling = VK_IMAGE_TILING_LINEAR;
-		image_info.usage = VK_IMAGE_USAGE_STORAGE_BIT;
-		image_info.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
-		image_info.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
-		if (vk.CreateImage(device, &image_info, nullptr, &slot.image) != VK_SUCCESS) {
-			finish("vkCreateImage failed");
-			return;
-		}
-		VkMemoryRequirements requirements = {};
-		vk.GetImageMemoryRequirements(device, slot.image, &requirements);
-
-		// Prefer cached host memory: every byte is read by the CPU.
-		const VkMemoryPropertyFlags wanted_flags[] = {
-			VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT | VK_MEMORY_PROPERTY_HOST_CACHED_BIT,
-			VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_CACHED_BIT,
-			VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
-		};
-		int32_t type_index = -1;
-		VkMemoryPropertyFlags type_flags = 0;
-		for (VkMemoryPropertyFlags flags : wanted_flags) {
-			for (uint32_t t = 0; t < memory_properties.memoryTypeCount && type_index < 0; t++) {
-				if ((requirements.memoryTypeBits & (1u << t)) && (memory_properties.memoryTypes[t].propertyFlags & flags) == flags) {
-					type_index = int32_t(t);
-					type_flags = memory_properties.memoryTypes[t].propertyFlags;
-				}
-			}
-			if (type_index >= 0) {
-				break;
-			}
-		}
-		if (type_index < 0) {
-			finish("no host-visible memory for the capture images");
-			return;
-		}
-		memory_coherent = type_flags & VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;
-		memory_cached = type_flags & VK_MEMORY_PROPERTY_HOST_CACHED_BIT;
-
-		VkMemoryAllocateInfo allocate_info = {};
-		allocate_info.sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO;
-		allocate_info.allocationSize = requirements.size;
-		allocate_info.memoryTypeIndex = uint32_t(type_index);
-		if (vk.AllocateMemory(device, &allocate_info, nullptr, &slot.memory) != VK_SUCCESS ||
-				vk.BindImageMemory(device, slot.image, slot.memory, 0) != VK_SUCCESS) {
-			finish("capture image memory allocation failed");
-			return;
-		}
-		void *mapped = nullptr;
-		if (vk.MapMemory(device, slot.memory, 0, VK_WHOLE_SIZE, 0, &mapped) != VK_SUCCESS) {
-			finish("vkMapMemory failed");
-			return;
-		}
-		slot.mapped = static_cast<uint8_t *>(mapped);
-		VkImageSubresource subresource = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 0 };
-		VkSubresourceLayout layout = {};
-		vk.GetImageSubresourceLayout(device, slot.image, &subresource, &layout);
-		slot.offset = layout.offset;
-		slot.row_pitch = layout.rowPitch;
-	}
 
 	// The shader, its pipeline and the sampler: these RenderingDevice calls are
 	// thread-safe, so the slow part (GLSL compilation, driver pipeline
@@ -372,13 +313,13 @@ void VulkanCapture::_build() {
 	finish(sampler.is_valid() ? String() : String("sampler creation failed"));
 }
 
-bool VulkanCapture::_wrap_slots() {
+bool GpuCapture::_wrap_slots() {
 	const uint64_t image_h = uint64_t(height) * 3 / 2;
 	for (int i = 0; i < slot_count; i++) {
 		Slot &slot = slots[i];
 		slot.texture = rd->texture_create_from_extension(RenderingDevice::TEXTURE_TYPE_2D, RenderingDevice::DATA_FORMAT_R8_UNORM,
 				RenderingDevice::TEXTURE_SAMPLES_1, RenderingDevice::TEXTURE_USAGE_STORAGE_BIT,
-				uint64_t(reinterpret_cast<uintptr_t>(slot.image)), uint64_t(width), image_h, 1, 1, 1);
+				images->native_handle(i), uint64_t(width), image_h, 1, 1, 1);
 		if (!slot.texture.is_valid()) {
 			return false;
 		}
@@ -387,7 +328,7 @@ bool VulkanCapture::_wrap_slots() {
 	return true;
 }
 
-void VulkanCapture::_update_content_rect(int p_source_width, int p_source_height) {
+void GpuCapture::_update_content_rect(int p_source_width, int p_source_height) {
 	// Keep the source aspect inside the fixed output size: black bars if needed.
 	const double scale = std::min(double(width) / std::max(1, p_source_width), double(height) / std::max(1, p_source_height));
 	const double content_w = std::max(2.0, double(p_source_width) * scale);
@@ -407,7 +348,7 @@ void VulkanCapture::_update_content_rect(int p_source_width, int p_source_height
 	source_height = p_source_height;
 }
 
-bool VulkanCapture::_record_capture(Slot &p_slot, const RID &p_source) {
+bool GpuCapture::_record_capture(Slot &p_slot, const RID &p_source) {
 	if (p_source != last_source) {
 		// The viewport was resized (or recreated): new aspect, same output size.
 		Ref<RDTextureFormat> format = rd->texture_get_format(p_source);
@@ -450,7 +391,7 @@ bool VulkanCapture::_record_capture(Slot &p_slot, const RID &p_source) {
 	return true;
 }
 
-void VulkanCapture::on_render_frame() {
+void GpuCapture::on_render_frame() {
 	const int64_t t0 = now_nsec();
 	frame_counter++;
 	bool timed = false;
@@ -492,7 +433,7 @@ void VulkanCapture::on_render_frame() {
 			}
 			reader_quit = false;
 			reader_done = false;
-			reader = std::thread(&VulkanCapture::_reader_loop, this);
+			reader = std::thread(&GpuCapture::_reader_loop, this);
 			next_capture_usec = now_usec();
 			phase = PHASE_RUNNING;
 		} break;
@@ -555,7 +496,7 @@ void VulkanCapture::on_render_frame() {
 				if (reader.joinable()) {
 					reader.join(); // already returned: no wait
 				}
-				_destroy_vk_objects();
+				_destroy_images();
 				phase = PHASE_IDLE;
 			}
 		} break;
@@ -575,7 +516,7 @@ void VulkanCapture::on_render_frame() {
 	}
 }
 
-void VulkanCapture::_reader_loop() {
+void GpuCapture::_reader_loop() {
 	const int rows = height * 3 / 2;
 	const size_t frame_bytes = size_t(width) * size_t(rows);
 	FrameSink frame_sink;
@@ -591,25 +532,18 @@ void VulkanCapture::_reader_loop() {
 			if (!slot.state.compare_exchange_strong(expected, SLOT_READING, std::memory_order_acq_rel)) {
 				continue;
 			}
-			if (!memory_coherent) {
-				VkMappedMemoryRange range = {};
-				range.sType = VK_STRUCTURE_TYPE_MAPPED_MEMORY_RANGE;
-				range.memory = slot.memory;
-				range.offset = 0;
-				range.size = VK_WHOLE_SIZE;
-				vk.InvalidateMappedMemoryRanges(device, 1, &range);
-			}
-			const uint8_t *data = slot.mapped + slot.offset;
 			const int64_t t0 = now_nsec();
+			size_t row_pitch = 0;
+			const uint8_t *data = images->read(i, row_pitch);
 			if (frame_sink) {
-				frame_sink(data, size_t(slot.row_pitch), width, height, slot.capture_usec);
+				frame_sink(data, row_pitch, width, height, slot.capture_usec);
 			}
 			sink_time.add(now_nsec() - t0);
 			if (keep_last_frame.load()) {
 				std::lock_guard<std::mutex> lock(last_frame_mutex);
 				last_frame.resize(frame_bytes);
 				for (int y = 0; y < rows; y++) {
-					std::memcpy(last_frame.data() + size_t(y) * size_t(width), data + size_t(y) * slot.row_pitch, size_t(width));
+					std::memcpy(last_frame.data() + size_t(y) * size_t(width), data + size_t(y) * row_pitch, size_t(width));
 				}
 			}
 			slot.state.store(SLOT_FREE, std::memory_order_release);
@@ -623,7 +557,7 @@ void VulkanCapture::_reader_loop() {
 	reader_done = true;
 }
 
-void VulkanCapture::_release_rd_resources() {
+void GpuCapture::_release_rd_resources() {
 	if (rd == nullptr) {
 		return;
 	}
@@ -655,29 +589,18 @@ void VulkanCapture::_release_rd_resources() {
 	last_source = RID();
 }
 
-void VulkanCapture::_destroy_vk_objects() {
-	for (int i = 0; i < slot_count && slots; i++) {
-		Slot &slot = slots[i];
-		if (slot.mapped != nullptr) {
-			vk.UnmapMemory(device, slot.memory);
-			slot.mapped = nullptr;
-		}
-		if (slot.image != VK_NULL_HANDLE) {
-			vk.DestroyImage(device, slot.image, nullptr);
-			slot.image = VK_NULL_HANDLE;
-		}
-		if (slot.memory != VK_NULL_HANDLE) {
-			vk.FreeMemory(device, slot.memory, nullptr);
-			slot.memory = VK_NULL_HANDLE;
-		}
+void GpuCapture::_destroy_images() {
+	if (images) {
+		images->destroy();
+		images.reset();
 	}
 	slots.reset();
 	slot_count = 0;
 }
 
-bool VulkanCapture::shutdown() {
+bool GpuCapture::shutdown() {
 	// Called at extension shutdown (SCENE level), before Godot finalizes the
-	// RenderingDevice: the Vulkan device is still alive and no frame is being
+	// RenderingDevice: the device is still alive and no frame is being
 	// rendered any more.
 	wanted = false;
 	if (builder.joinable()) {
@@ -688,25 +611,31 @@ bool VulkanCapture::shutdown() {
 	// be stuck in a driver: never wait more than 200 ms (rule 2).
 	if (!join_with_timeout(reader, reader_done, 200)) {
 		slots.release(); // still used by the reader: kept until the process ends
+		images.release();
 		slot_count = 0;
 		phase = PHASE_IDLE;
 		return false;
 	}
-	if (slots && device != VK_NULL_HANDLE && vk.DeviceWaitIdle != nullptr) {
+	if (slots && images) {
 		RenderingServer *rs = RenderingServer::get_singleton();
 		if (rs != nullptr && rs->is_on_render_thread()) {
 			_release_rd_resources();
 		}
-		// Bounded wait for the last frames in flight (Godot does the same right
-		// after, in RenderingDevice::finalize), then release our images.
-		vk.DeviceWaitIdle(device);
-		_destroy_vk_objects();
+		// Wait for the last frames in flight, then release our images. If the
+		// GPU does not finish in time, the images are kept until the process ends.
+		if (images->wait_idle()) {
+			_destroy_images();
+		} else {
+			slots.release();
+			images.release();
+			slot_count = 0;
+		}
 	}
 	phase = PHASE_IDLE;
 	return true;
 }
 
-Dictionary VulkanCapture::get_stats() const {
+Dictionary GpuCapture::get_stats() const {
 	Dictionary d;
 	d["phase"] = int(phase);
 	d["failed"] = failed;
@@ -717,8 +646,10 @@ Dictionary VulkanCapture::get_stats() const {
 	d["source_height"] = source_height;
 	d["slots"] = slot_count;
 	d["latency_frames"] = int64_t(latency_frames);
-	d["memory_coherent"] = memory_coherent;
-	d["memory_cached"] = memory_cached;
+	d["driver"] = driver;
+	if (images) {
+		images->add_stats(d);
+	}
 	d["builder_usec"] = builder_usec.load();
 	d["captures"] = int64_t(captures.load());
 	d["dropped"] = int64_t(dropped.load());
@@ -737,7 +668,7 @@ Dictionary VulkanCapture::get_stats() const {
 	return d;
 }
 
-bool VulkanCapture::get_last_frame(PackedByteArray &r_nv12, int &r_width, int &r_height) const {
+bool GpuCapture::get_last_frame(PackedByteArray &r_nv12, int &r_width, int &r_height) const {
 	std::lock_guard<std::mutex> lock(last_frame_mutex);
 	if (last_frame.empty()) {
 		return false;

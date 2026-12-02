@@ -9,7 +9,7 @@ using namespace godot;
 namespace playtrail {
 
 bool CaptureOnlyBackend::is_available(String &r_reason) {
-	return VulkanCapture::check_supported(r_reason);
+	return GpuCapture::check_supported(r_reason);
 }
 
 bool CaptureOnlyBackend::start(const RecorderSettings &p_settings, String &r_reason) {
@@ -18,7 +18,7 @@ bool CaptureOnlyBackend::start(const RecorderSettings &p_settings, String &r_rea
 		r_reason = "no scene tree";
 		return false;
 	}
-	VulkanCapture::Settings settings;
+	GpuCapture::Settings settings;
 	settings.height = p_settings.height;
 	settings.fps = p_settings.fps;
 	sink_frames = 0;

@@ -16,8 +16,8 @@ namespace playtrail {
 // Where frames come from. The sink is called on the source's own thread.
 class FrameSource {
 public:
-	using FailureCallback = VulkanCapture::FailureCallback;
-	using FrameSink = VulkanCapture::FrameSink;
+	using FailureCallback = GpuCapture::FailureCallback;
+	using FrameSink = GpuCapture::FrameSink;
 
 	virtual ~FrameSource() = default;
 	virtual bool is_available(godot::String &r_reason) = 0;
@@ -41,10 +41,11 @@ public:
 	virtual uint64_t dropped_count() const { return 0; }
 };
 
-// The game's main viewport, captured on the GPU (Vulkan).
-class VulkanFrameSource : public FrameSource {
+// The game's main viewport, captured on the GPU through the RenderingDevice
+// (Vulkan or Direct3D 12).
+class RdFrameSource : public FrameSource {
 public:
-	bool is_available(godot::String &r_reason) override { return VulkanCapture::check_supported(r_reason); }
+	bool is_available(godot::String &r_reason) override { return GpuCapture::check_supported(r_reason); }
 	bool start(const RecorderSettings &p_settings, FrameSink p_sink, FailureCallback p_on_failure, godot::String &r_reason) override;
 	void stop() override { capture.stop(); }
 	void set_paused(bool p_paused) override { capture.set_paused(p_paused); }
@@ -60,7 +61,7 @@ public:
 	uint64_t dropped_count() const override { return capture.dropped_count(); }
 
 private:
-	VulkanCapture capture;
+	GpuCapture capture;
 };
 
 // The game's main viewport, with the Compatibility renderer (OpenGL).
@@ -126,7 +127,7 @@ public:
 private:
 	FrameSource *_pick(godot::String &r_reason);
 
-	VulkanFrameSource vulkan;
+	RdFrameSource gpu;
 	GlFrameSource opengl;
 	FrameSource *active = nullptr;
 };

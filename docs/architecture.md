@@ -73,7 +73,7 @@ Pour mémoire, le chemin A (shader NV12 puis lecture par Godot) laissait encore 
 
 ### 3.1 bis Direct3D 12 (Windows)
 
-Depuis Godot 4.6, les **nouveaux projets Windows utilisent Direct3D 12** par défaut ; Vulkan reste possible par réglage. Le chemin ci-dessus ne couvre que Vulkan. La même méthode s'applique à D3D12 : une ressource créée par l'extension (`ID3D12Resource` partageable), confiée à Godot par `texture_create_from_extension()`, écrite par le même shader de calcul, puis ouverte par D3D11 et passée **directement** à l'encodeur matériel de Media Foundation, sans copie CPU. Ticket V6 du plan (décision Q5).
+Depuis Godot 4.6, les **nouveaux projets Windows utilisent Direct3D 12** par défaut ; Vulkan reste possible par réglage. Réalisé en V6 (`docs/v6-capture-d3d12.md`) avec la même méthode : seules les images changent (interface `CaptureImages`). En D3D12, ce sont des textures `R8` dans un tas personnalisé en mémoire système, lisibles par le CPU, créées pour l'accès simultané (Godot ne pose pas de barrière dessus). Le thread de lecture les recopie avec `ReadFromSubresource`. Le passage direct à l'encodeur matériel, sans copie CPU, reste une optimisation possible.
 
 ### 3.2 Rendu Compatibility (OpenGL)
 

@@ -28,15 +28,15 @@ int64_t steady_nsec() {
 
 } // namespace
 
-// --- VulkanFrameSource -------------------------------------------------------
+// --- RdFrameSource -----------------------------------------------------------
 
-bool VulkanFrameSource::start(const RecorderSettings &p_settings, FrameSink p_sink, FailureCallback p_on_failure, String &r_reason) {
+bool RdFrameSource::start(const RecorderSettings &p_settings, FrameSink p_sink, FailureCallback p_on_failure, String &r_reason) {
 	SceneTree *tree = Object::cast_to<SceneTree>(Engine::get_singleton()->get_main_loop());
 	if (tree == nullptr || tree->get_root() == nullptr) {
 		r_reason = "no scene tree";
 		return false;
 	}
-	VulkanCapture::Settings settings;
+	GpuCapture::Settings settings;
 	settings.height = p_settings.height;
 	settings.fps = p_settings.fps;
 	capture.start(settings, tree->get_root()->get_viewport_rid(), std::move(p_sink), std::move(p_on_failure));
@@ -51,7 +51,7 @@ bool GlFrameSource::start(const RecorderSettings &p_settings, FrameSink p_sink, 
 		r_reason = "no scene tree";
 		return false;
 	}
-	VulkanCapture::Settings settings;
+	GpuCapture::Settings settings;
 	settings.height = p_settings.height;
 	settings.fps = p_settings.fps;
 	capture.start(settings, tree->get_root()->get_viewport_rid(), std::move(p_sink), std::move(p_on_failure));
@@ -67,7 +67,7 @@ FrameSource *AutoFrameSource::_pick(String &r_reason) {
 		return nullptr;
 	}
 	if (rs->get_rendering_device() != nullptr) {
-		return &vulkan; // its own check names the driver if it is not Vulkan (Direct3D 12: ticket V6)
+		return &gpu; // its own check names the driver if it is not supported
 	}
 	return &opengl;
 }
