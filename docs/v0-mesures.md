@@ -104,7 +104,7 @@ Conséquence sur `plan-v1.md`, **validée le 2 décembre 2026** :
 2. Un nouveau ticket **V2 — prototype du chemin B** est inséré : capture directe en C++, mesurée avec la même scène.
 3. L'API devient V3, et la capture Vulkan V4 reprend le prototype.
 
-Si le prototype échoue, il reste le chemin A optimisé, avec un budget revu ou une cadence plus basse : la décision reviendra à la responsable du projet.
+Si le prototype échoue, il reste le chemin A optimisé, avec un budget revu ou une cadence plus basse : il faudra décider.
 
 Le rendu Compatibility (OpenGL, PBO + barrière) n'a pas cette recopie imposée par Godot : il sera mesuré à son ticket.
 

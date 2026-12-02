@@ -9,6 +9,8 @@ git clone --recursive https://github.com/quiche-lorraine/playtrail-video-godot
 scons platform=linux target=template_debug     # ou platform=windows, target=template_release
 ```
 
+Les sous-modules : `godot-cpp` et `thirdparty/vulkan-headers` (en-têtes officiels de Khronos, Apache-2.0, et Apache-2.0 ou MIT pour certains fichiers ; utilisés seulement à la compilation, absents de l'archive publiée). L'extension ne se lie pas à Vulkan : elle charge les fonctions à l'exécution depuis le chargeur déjà utilisé par Godot.
+
 La bibliothèque est écrite dans `addons/playtrail_video/bin/`. `godot-cpp` (sous-module, version 10.0.0) est compilé contre l'API de **Godot 4.6** (`api_version` dans `SConstruct`), et l'extension se charge dans 4.6 et 4.7 (`compatibility_minimum = "4.6"`). La première compilation de `godot-cpp` prend quelques minutes ; la variable d'environnement `SCONS_CACHE` active un cache.
 
 ## Tester

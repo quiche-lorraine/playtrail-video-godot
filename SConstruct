@@ -6,7 +6,9 @@
 
 env = SConscript("godot-cpp/SConstruct", {"api_version": "4.6"})
 
-env.Append(CPPPATH=["src/"])
+env.Append(CPPPATH=["src/", "thirdparty/vulkan-headers/include/"])
+if env["platform"] == "linux":
+    env.Append(LIBS=["dl"])
 sources = Glob("src/*.cpp")
 
 library = env.SharedLibrary(

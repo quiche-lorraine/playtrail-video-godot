@@ -18,6 +18,8 @@ extends Node3D
 ##                        discard: the callback drops the buffer immediately (lower bound)
 ##                        gpucopy: control run, GPU-only texture_copy with no readback (isolates the
 ##                        CPU-side readback cost on software GPUs, where GPU work runs on the CPU)
+##                        gpudirect: V2 prototype, direct GPU capture by the extension (NV12 compute
+##                        shader into host-visible images); its own timings come from the extension
 ##   --encode-ms=20       how long the simulated encoder keeps a frame (handoff mode)
 ##   --phase-s=10         length of each measured phase, in seconds
 ##   --warmup-s=2         ignored seconds at the start of each phase
@@ -73,6 +75,8 @@ var _first_frame_saved := false
 var _requests_total := 0
 var _request_errors := 0
 var _finished := false
+var _video: Object = null
+var _gpudirect_stats: Array[Dictionary] = []
 
 # Simulated encoder thread (handoff mode).
 var _worker: Thread
@@ -99,6 +103,12 @@ func _ready() -> void:
 		return
 	RenderingServer.frame_pre_draw.connect(_on_frame_pre_draw)
 	RenderingServer.frame_post_draw.connect(_on_frame_post_draw)
+	if mode == "gpudirect":
+		if not Engine.has_singleton("PlaytrailVideo"):
+			push_error("V0: gpudirect needs the extension (addons/playtrail_video).")
+			get_tree().quit(6)
+			return
+		_video = Engine.get_singleton("PlaytrailVideo")
 	if mode == "handoff":
 		_worker = Thread.new()
 		_worker.start(_worker_loop)
@@ -195,7 +205,7 @@ func _process(delta: float) -> void:
 	if _finished:
 		return
 
-	if _phase == PHASE_ON:
+	if _phase == PHASE_ON and mode != "gpudirect":
 		_capture_accum += delta
 		var period := 1.0 / capture_hz
 		if _capture_accum >= period:
@@ -309,10 +319,15 @@ func _advance_phase() -> void:
 	if elapsed < int((phase_s + warmup_s) * 1_000_000.0):
 		return
 	_phase_index += 1
+	if mode == "gpudirect" and _phase == PHASE_ON:
+		_gpudirect_stats.append(_video._probe_get_stats())
+		_video._probe_stop()
 	if _phase_index >= cycles * 2:
 		_finish()
 		return
 	_phase = PHASE_ON if _phase_index % 2 == 1 else PHASE_OFF
+	if mode == "gpudirect" and _phase == PHASE_ON:
+		_video._probe_start(capture_hz, 720)
 	_phase_started_us = Time.get_ticks_usec()
 	_capture_accum = 0.0
 
@@ -327,6 +342,10 @@ func _finish() -> void:
 			var img := Image.create_from_data(_tex_size.x, _tex_size.y, false, Image.FORMAT_RGBA8, copied)
 			img.save_png(out_path.get_base_dir().path_join("v0_gpucopy_sample.png"))
 		_rd.free_rid(_copy_dst)
+	if _video != null:
+		var img: Image = _video._probe_get_last_frame()
+		if img != null:
+			img.save_png(out_path.get_base_dir().path_join("v2_gpudirect_sample.png"))
 	RenderingServer.frame_post_draw.disconnect(_on_frame_post_draw)
 	if _worker:
 		_queue_mutex.lock()
@@ -367,6 +386,7 @@ func _finish() -> void:
 		"scene": scene_kind,
 		"cpu_load_ms": cpu_load_ms,
 		"thread_model": ProjectSettings.get_setting("rendering/driver/threads/thread_model"),
+		"gpudirect": _gpudirect_stats,
 	}
 	var mf := FileAccess.open(out_path.get_basename() + ".json", FileAccess.WRITE)
 	mf.store_string(JSON.stringify(meta, "  "))

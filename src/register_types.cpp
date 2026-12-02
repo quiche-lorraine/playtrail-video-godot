@@ -27,6 +27,7 @@ void uninitialize_playtrail_video_module(ModuleInitializationLevel p_level) {
 		return;
 	}
 	if (singleton != nullptr) {
+		singleton->shutdown();
 		Engine::get_singleton()->unregister_singleton(PlaytrailVideo::SINGLETON_NAME);
 		memdelete(singleton);
 		singleton = nullptr;

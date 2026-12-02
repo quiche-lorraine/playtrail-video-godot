@@ -11,6 +11,7 @@ run() { # run <project dir> <script>
   local out
   out="$("$GODOT" --headless --path "$1" -s "$2" 2>&1)" || status=1
   echo "$out"
+  LAST_OUT="$out"
   if grep -qE "^(ERROR|SCRIPT ERROR|USER ERROR)" <<<"$out"; then
     echo "FAIL - errors in the output"
     status=1
@@ -21,6 +22,12 @@ echo "== $("$GODOT" --version) =="
 "$GODOT" --headless --path "$ROOT" --import >/dev/null 2>&1 || true
 echo "-- with the addon"
 run "$ROOT" res://tests/test_extension.gd
+# Rule: an error disables capture and is reported by a single warning.
+warnings="$(grep -c "WARNING: PlaytrailVideo" <<<"$LAST_OUT" || true)"
+if [ "$warnings" -gt 1 ]; then
+  echo "FAIL - $warnings PlaytrailVideo warnings, at most one expected"
+  status=1
+fi
 
 echo "-- without the addon"
 TMP="$(mktemp -d)"

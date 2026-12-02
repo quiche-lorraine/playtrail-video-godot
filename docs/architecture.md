@@ -52,15 +52,27 @@ Le viewport racine est une texture `RenderingDevice`. Godot propose `RenderingDe
 
 À 720p en RGBA8, cela fait au moins une copie de 3,7 Mo par image capturée sur le thread de rendu (deux si on garde le tableau). C'est ce que V0 chiffre.
 
-Deux chemins étaient possibles. **V0 a retenu le chemin B** : la lecture de Godot dépasse le budget (`docs/v0-mesures.md`). Le chemin A est gardé ici pour mémoire.
+V0 a écarté cette lecture : elle dépasse le budget (`docs/v0-mesures.md`). **Le module capture directement sur le GPU**, sans passer par la recopie de Godot. Le prototype V2 a validé ce chemin (`docs/v2-prototype-gpu.md`) :
 
+1. L'extension crée elle-même quelques images (4 par défaut) en tuilage **linéaire**, dans une mémoire **visible par le CPU**, et les confie à Godot avec `RenderingDevice.texture_create_from_extension()`. C'est la fonction qu'utilise OpenXR ; Godot suit alors ces images comme les siennes et pose lui-même les barrières.
+2. À chaque capture, sur le thread de rendu (signal `frame_post_draw`), un **shader de calcul** lit la texture du viewport, la réduit à la taille voulue et écrit une image **NV12** (BT.709, plage limitée) dans une de ces images. Il est enregistré dans la frame de Godot par l'API `RenderingDevice` : l'extension ne soumet rien elle-même à la file du GPU.
+3. Le thread de rendu ne prend que ce coût d'enregistrement (environ 30 µs par capture), puis repart. Il n'attend jamais le GPU.
+4. Une image est sûre à lire quand Godot a attendu la barrière de la frame qui l'a écrite, soit `frame_queue_size` frames plus tard (une de plus par prudence). Un **thread à part** recopie alors l'image NV12 (1,4 Mo à 720p) en mémoire CPU, ou la passera plus tard à l'encodeur.
 
-- **Chemin A — lecture asynchrone de Godot, allégée.** Un shader de calcul réduit l'image en 720p et la convertit en NV12 sur le GPU (1,4 Mo au lieu de 3,7 Mo), puis `buffer_get_data_async()` ou `texture_get_data_async()` la ramène. Le callback recopie dans le `FramePool` (une copie de 1,4 Mo). Simple, mais la recopie de Godot reste sur le thread de rendu.
-- **Chemin B — capture directe sur le GPU.** L'extension récupère le `VkDevice`, la `VkQueue` et la `VkImage` du viewport (`RenderingDevice.get_driver_resource`), et soumet **sa propre** commande de copie vers un tampon à elle, visible par le CPU, juste après la frame (signal `frame_post_draw`). Le thread principal ne paie qu'un `vkQueueSubmit` ; c'est le thread encodeur qui attend la barrière et lit le tampon. Plus tard, la même image peut être partagée sans copie avec l'encodeur (DMA-BUF vers VA-API sous Linux, mémoire partagée Vulkan/D3D11 vers Media Foundation sous Windows). Plus de travail, et il faut connaître la disposition (« layout ») de l'image du viewport à ce moment-là, qui est un détail interne de Godot à vérifier sur 4.6 et 4.7.
+Points connus :
 
-Dans les deux cas, la réduction de taille et la conversion de couleur se font sur le GPU : le CPU ne touche jamais aux pixels sur le thread principal.
+- Le shader de calcul ne pose pas de barrière « GPU → CPU » (Godot n'en offre pas). On s'appuie sur une mémoire « coherent » et sur l'attente de barrière de Godot ; c'est ce que font les pilotes de bureau en pratique, sans garantie formelle de la spécification. À surveiller avec la validation de synchronisation.
+- Le tuilage linéaire en image de stockage `R8` doit être supporté par le GPU ; sinon le module est indisponible.
+- La fermeture attend que le GPU soit inactif (`vkDeviceWaitIdle`) juste avant que Godot ne le fasse lui-même, puis libère les images.
+- Si le jeu utilise un thread de rendu séparé (`rendering/driver/threads/thread_model`), tout le chemin tourne sur ce thread : le code ne suppose jamais qu'il est sur le thread principal.
 
-Si le jeu utilise un thread de rendu séparé (`rendering/driver/threads/thread_model`), les callbacks arrivent sur ce thread : le code ne suppose jamais qu'il est sur le thread principal.
+Évolution prévue : la même image pourra être partagée **sans aucune copie CPU** avec l'encodeur (DMA-BUF vers VA-API sous Linux, mémoire partagée vers Media Foundation sous Windows).
+
+Pour mémoire, le chemin A (shader NV12 puis lecture par Godot) laissait encore deux copies de 1,4 Mo sur le thread de rendu.
+
+### 3.1 bis Direct3D 12 (Windows) **[à valider]**
+
+Depuis Godot 4.6, les **nouveaux projets Windows utilisent Direct3D 12** par défaut ; Vulkan reste possible par réglage. Le chemin ci-dessus ne couvre que Vulkan. La même méthode s'applique à D3D12 : une ressource créée par l'extension (`ID3D12Resource` partageable), confiée à Godot par `texture_create_from_extension()`, écrite par le même shader de calcul, puis ouverte par D3D11 et passée **directement** à l'encodeur matériel de Media Foundation, sans copie CPU. À ajouter au plan (question Q5 de `docs/plan-v1.md`).
 
 ### 3.2 Rendu Compatibility (OpenGL)
 

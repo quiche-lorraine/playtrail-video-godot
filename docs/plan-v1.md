@@ -35,7 +35,9 @@ Décidé après V0 (`docs/v0-mesures.md`) : la lecture asynchrone de Godot dépa
 - Vérifier la disposition (« layout ») de l'image et le partage de la file sur 4.6 et 4.7, avec un thread de rendu unique puis séparé.
 - Mesure avec la scène de V0, branchée sur l'extension.
 
-**Sortie** : `docs/v2-prototype-gpu.md` avec les chiffres. **Arrêt et validation** : si le chemin B échoue ou dépasse le budget, on revient vers toi avant de continuer.
+**Sortie** : `docs/v2-prototype-gpu.md` avec les chiffres. **Arrêt et validation** : si le chemin B échoue ou dépasse le budget, on s'arrête pour décider avant de continuer.
+
+**Fait** : le chemin B tient le budget dans le conteneur (Vulkan logiciel). Une mesure sur un vrai GPU reste à faire.
 
 ## V3 — API publique et machine d'états ⏸ (API et contrat à reconfirmer avant de commencer)
 
@@ -54,8 +56,11 @@ Décidé après V0 (`docs/v0-mesures.md`) : la lecture asynchrone de Godot dépa
 - `FramePool` à emplacements fixes ; images perdues comptées, jamais d'attente.
 - Thread de rendu séparé supporté.
 - Mesure intégrée du coût sur le thread principal et le thread de rendu ; la scène de mesure V0 est reprise avec l'extension.
+- Pas d'à-coup au démarrage (relevé en V2 : ≈ 0,1 s) : shader livré déjà compilé en SPIR-V ou compilé sur un thread à part, ressources créées sur plusieurs frames.
+- Bandes noires quand le rapport du viewport diffère, et prise en compte d'un viewport redimensionné.
+- Retrait des fonctions internes `_probe_*` de V2.
 
-**Acceptation** : moins de 0,1 ms par frame en moyenne sur le thread principal sur la machine de référence, sous 4.6 et 4.7 ; images NV12 vérifiées (comparaison avec une capture de référence).
+**Acceptation** : moins de 0,1 ms par frame en moyenne sur le thread principal sur la machine de référence, sous 4.6 et 4.7, y compris la frame de démarrage ; images NV12 vérifiées (comparaison avec une capture de référence) ; aucune erreur des couches de validation Vulkan.
 
 ## V5 — Encodeur Windows (Media Foundation)
 
@@ -121,3 +126,8 @@ Prises le 2 décembre 2026.
 - **Q3 — Protections par défaut. Tranchée : oui.** Refus de démarrer sans l'étiquette `playtest` et dans l'éditeur, sauf réglage explicite.
 - **Q4 — Chute des fps. Tranchée : pause et reprise automatique**, avec au plus trois arrêts par session avant l'arrêt définitif.
 - **Plan après V0. Tranché : capture directe sur le GPU (chemin B)**, avec le prototype V2 avant l'API.
+- **Dépendance Vulkan-Headers. Tranchée : acceptée.** En-têtes officiels de Khronos (Apache-2.0, certains fichiers Apache-2.0 ou MIT), en sous-module, utilisés seulement à la compilation, absents de l'archive publiée.
+
+## Questions ouvertes
+
+- **Q5 — Direct3D 12 sous Windows.** Depuis Godot 4.6, les nouveaux projets Windows utilisent Direct3D 12 par défaut. Le chemin Vulkan ne les couvre pas. Proposition : un ticket « Capture Direct3D 12 » après V4 (même méthode, ressource partageable confiée à Godot, passée sans copie à Media Foundation). Sans lui, le module serait indisponible sur la plupart des jeux 4.6+ sous Windows.
