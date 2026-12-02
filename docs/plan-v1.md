@@ -73,6 +73,8 @@ Décidé après V0 (`docs/v0-mesures.md`) : la lecture asynchrone de Godot dépa
 
 **Acceptation** : flux H.264 valide (vérifié par décodage en CI), sur au moins un encodeur matériel testé à la main et sur l'encodeur logiciel en CI.
 
+**Fait en partie** : en CI Windows (Godot 4.6.3 et 4.7.2), l'encodeur **logiciel** de Windows encode toutes les images de synthèse (207 sur 207, 4 à 5 ms par image sur son thread), en H.264 profil Main 1280×720, et `ffmpeg` décode les clips sans erreur. **Reste à tester à la main l'encodeur matériel** (NVIDIA, AMD, Intel), dont le pilotage asynchrone ne peut pas tourner en CI faute de GPU.
+
 ## V6 — Capture Direct3D 12
 
 Ajouté le 2 décembre 2026 (Q5) : depuis Godot 4.6, les nouveaux projets Windows utilisent Direct3D 12 par défaut.
@@ -156,6 +158,8 @@ Prises le 2 décembre 2026.
 - **Q5 — Direct3D 12. Tranchée : un ticket après la capture Vulkan** (V6, après l'encodeur Media Foundation dont il dépend).
 - **API GDScript. Validée telle quelle** (`docs/api.md`).
 - **Réglages par défaut. Validés** : 720p, 30 i/s, 3 Mbit/s au plus, 30 s en mémoire, 500 Mo au plus sur disque ; clips de 20 s côté SDK.
-- **Release 0.1.0. Attendre l'API utilisable** : la PR de release reste ouverte.
+- **Release 0.1.0. Attendre un encodeur** : la PR de release reste ouverte jusqu'à ce que le module enregistre vraiment sur au moins une plateforme.
+- **Contrat de données vidéo. Validé tel quel** (`docs/propositions/contrat-video.md`), à reporter dans les dépôts `playtrail` et `playtrail-sdk-godot` par une session qui y travaille.
+- **V5. Développé et vérifié avec la CI Windows** (encodeur logiciel de Windows) ; l'encodeur matériel sera testé à la main.
 - **Ordre des tickets. V7 avant V5** : V5 (Windows) ne se teste pas dans le conteneur Linux ; il attend une machine Windows.
 - **Mesure sur un vrai GPU. Plus tard** : notée comme à faire dans `docs/v2-prototype-gpu.md` et `docs/v4-capture-vulkan.md`.

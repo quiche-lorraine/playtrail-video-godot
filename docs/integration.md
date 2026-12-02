@@ -68,8 +68,8 @@ La scène `demo/clip_demo/` montre l'usage complet (F8). Dans un build de debug,
 | Capture Vulkan (Forward+, Mobile) | oui | oui |
 | Capture Direct3D 12 | à venir (V6) | — |
 | Capture Compatibility (OpenGL de bureau) | oui | oui |
-| Encodeur H.264 | à venir (V5, Media Foundation) | à venir (V8, VA-API) |
+| Encodeur H.264 | Media Foundation : logiciel vérifié en CI, matériel à tester | à venir (V8, VA-API) |
 
-Sans encodeur, le module répond `STATUS_UNAVAILABLE` (« no H.264 encoder in this version of the module ») : il ne fait rien, sans erreur.
+Sous Linux, sans encodeur, le module répond `STATUS_UNAVAILABLE` (« no H.264 encoder in this version of the module ») : il ne fait rien, sans erreur. Sous Windows, il répond aussi `STATUS_UNAVAILABLE` sur une édition « N » sans Media Foundation.
 
 Le pilote de rendu par défaut des **nouveaux projets Windows depuis Godot 4.6 est Direct3D 12**. Tant que V6 n'est pas fait, il faut régler *Rendering > Rendering Device > Driver.windows* sur `vulkan` pour enregistrer sous Windows.
