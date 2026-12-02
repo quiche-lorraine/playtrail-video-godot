@@ -7,6 +7,7 @@
 
 #include "backend.h"
 #include "encoder.h"
+#include "gl_capture.h"
 #include "gpu_capture.h"
 #include "packet_ring.h"
 
@@ -60,6 +61,28 @@ public:
 
 private:
 	VulkanCapture capture;
+};
+
+// The game's main viewport, with the Compatibility renderer (OpenGL).
+class GlFrameSource : public FrameSource {
+public:
+	bool is_available(godot::String &r_reason) override { return GlCapture::check_supported(r_reason); }
+	bool start(const RecorderSettings &p_settings, FrameSink p_sink, FailureCallback p_on_failure, godot::String &r_reason) override;
+	void stop() override { capture.stop(); }
+	void set_paused(bool p_paused) override { capture.set_paused(p_paused); }
+	bool needs_render_frames() const override { return true; }
+	void on_render_frame() override { capture.on_render_frame(); }
+	bool shutdown() override { return capture.shutdown(); }
+	godot::Dictionary get_stats() const override { return capture.get_stats(); }
+	uint64_t dropped_count() const override { return capture.dropped_count(); }
+	bool take_cost(int64_t &r_sum_nsec, int64_t &r_frames) override {
+		capture.take_cost(r_sum_nsec, r_frames);
+		return true;
+	}
+	void halve_rate() override { capture.halve_rate(); }
+
+private:
+	GlCapture capture;
 };
 
 // Test source: a moving test pattern generated on its own thread, at the

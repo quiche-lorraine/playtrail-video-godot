@@ -1,7 +1,7 @@
 extends SceneTree
 ## Manual check of the whole pipeline on the game's frames: Vulkan capture,
 ## test encoder, ring buffer, MP4. Needs a display (xvfb-run) and Forward+:
-##   godot --path . -s res://tools/v7/vulkan_clip.gd -- --mode=discard --capture-hz=0.0001 --phase-s=60
+##   godot --path . -s res://tools/v7/vulkan_clip.gd -- --mode=render --phase-s=60
 ## (the bench scene only renders the 3D scene here). Prints "CLIP <path>".
 
 

@@ -120,6 +120,8 @@ Ajouté le 2 décembre 2026 (Q5) : depuis Godot 4.6, les nouveaux projets Window
 - PBO + `glFenceSync`, réduction par `glBlitFramebuffer`, conversion NV12.
 - Mesure du coût avec la scène de mesure en Compatibility.
 
+**Fait** (`docs/v11-capture-opengl.md`) : capture, conversion et clip vérifiés sous Mesa llvmpipe, PSNR de 36,7 dB face à la capture de Godot, sur 4.6.3 et 4.7.2. **Le coût sur le thread de rendu n'a pas pu être mesuré** : avec un GPU logiciel, la copie se fait sur ce thread. Mesure à faire sur un vrai GPU.
+
 ## V12 — Démo, intégration et documentation
 
 - Scène de démo : un jeu minimal avec F8 qui enregistre un clip.

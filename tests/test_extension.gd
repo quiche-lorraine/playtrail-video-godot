@@ -37,6 +37,9 @@ func _process(_delta: float) -> bool:
 				"start() refused without a GPU")
 	if _frames < PROBE_FRAMES:
 		return false
+	_video._test_use_test_encoder("opengl")
+	_check(_video.get_status() == _video.STATUS_UNAVAILABLE and _video.get_status_reason().contains("OpenGL"),
+			"the OpenGL capture is unavailable without OpenGL (%s)" % _video.get_status_reason())
 	var stats: Dictionary = _video._test_get_backend_stats()
 	_check(int(stats.get("captures", -1)) == 0, "nothing was captured")
 	_check(_video.start({"required_feature": "", "allow_in_editor": true}) == ERR_UNAVAILABLE,

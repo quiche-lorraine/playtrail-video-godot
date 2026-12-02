@@ -2,7 +2,7 @@ extends SceneTree
 ## Manual check of the cost guard on real rendering (needs a display and
 ## Vulkan): with a budget lowered to 1 us, the capture first halves its rate,
 ## then stops recording for the session.
-##   xvfb-run -a godot --path . -s res://tools/v9/cost_guard.gd -- --mode=discard --capture-hz=0.0001 --phase-s=60
+##   xvfb-run -a godot --path . -s res://tools/v9/cost_guard.gd -- --mode=render --phase-s=60
 
 
 func _initialize() -> void:

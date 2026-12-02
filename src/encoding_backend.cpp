@@ -42,6 +42,21 @@ bool VulkanFrameSource::start(const RecorderSettings &p_settings, FrameSink p_si
 	return true;
 }
 
+// --- GlFrameSource -----------------------------------------------------------
+
+bool GlFrameSource::start(const RecorderSettings &p_settings, FrameSink p_sink, FailureCallback p_on_failure, String &r_reason) {
+	SceneTree *tree = Object::cast_to<SceneTree>(Engine::get_singleton()->get_main_loop());
+	if (tree == nullptr || tree->get_root() == nullptr) {
+		r_reason = "no scene tree";
+		return false;
+	}
+	VulkanCapture::Settings settings;
+	settings.height = p_settings.height;
+	settings.fps = p_settings.fps;
+	capture.start(settings, tree->get_root()->get_viewport_rid(), std::move(p_sink), std::move(p_on_failure));
+	return true;
+}
+
 // --- SyntheticFrameSource ----------------------------------------------------
 
 bool SyntheticFrameSource::start(const RecorderSettings &p_settings, FrameSink p_sink, FailureCallback, String &r_reason) {

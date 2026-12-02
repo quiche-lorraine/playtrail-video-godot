@@ -77,7 +77,14 @@ Depuis Godot 4.6, les **nouveaux projets Windows utilisent Direct3D 12** par dé
 
 ### 3.2 Rendu Compatibility (OpenGL)
 
-Lecture asynchrone classique : à la fin de la frame, sur le thread qui a le contexte GL, `glReadPixels` vers un *pixel buffer object* avec une barrière (`glFenceSync`), puis lecture du PBO deux frames plus tard, sans attente (`glClientWaitSync` avec un délai nul). La réduction en 720p se fait par un `glBlitFramebuffer` préalable. La conversion NV12 se fait sur le thread encodeur (le CPU) ou par un petit shader, selon les mesures. Ce chemin arrive après Vulkan (voir le plan).
+Lecture asynchrone classique, réalisée en V11 (`docs/v11-capture-opengl.md`) :
+
+- à la fin de la frame, sur le thread qui a le contexte GL, copie réduite par `glBlitFramebuffer`, puis `glReadPixels` vers un *pixel buffer object* avec une barrière (`glFenceSync`) ;
+- une frame suivante mappe le tampon si la barrière est passée, sans attente (`glClientWaitSync` avec un délai nul) ;
+- le thread de lecture convertit en NV12 sur le CPU ;
+- l'état OpenGL de Godot est enregistré et rétabli autour de chaque intervention.
+
+Le coût sur le thread de rendu reste à mesurer sur un vrai GPU.
 
 ### 3.3 Taille et cadence
 

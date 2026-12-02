@@ -34,7 +34,7 @@ Les clips sont vérifiés avec `ffprobe` et `ffmpeg` s'ils sont installés (`apt
 Pour voir un clip du vrai rendu, il faut un affichage et Vulkan :
 
 ```bash
-xvfb-run -a godot --path . -s res://tools/v7/vulkan_clip.gd -- --mode=discard --capture-hz=0.0001 --phase-s=60
+xvfb-run -a godot --path . -s res://tools/v7/vulkan_clip.gd -- --mode=render --phase-s=60
 ```
 
 ## Problème connu : plantage de l'éditeur au premier import

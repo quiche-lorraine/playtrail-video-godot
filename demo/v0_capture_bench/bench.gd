@@ -21,6 +21,8 @@ extends Node3D
 ##                        gpudirect: direct GPU capture by the extension (NV12 compute shader into
 ##                        host-visible images), through the public start()/stop() with the internal
 ##                        capture-only backend; its own timings come from the extension
+##                        render: render the scene only (other scripts drive the capture);
+##                        works with every renderer, Compatibility included
 ##   --encode-ms=20       how long the simulated encoder keeps a frame (handoff mode)
 ##   --phase-s=10         length of each measured phase, in seconds
 ##   --warmup-s=2         ignored seconds at the start of each phase
@@ -105,7 +107,7 @@ func _ready() -> void:
 	Engine.max_fps = max_fps
 	_build_scene()
 	_rd = RenderingServer.get_rendering_device()
-	if _rd == null:
+	if _rd == null and mode != "render":
 		push_error("V0: no RenderingDevice (Compatibility renderer or headless). Forward+ required.")
 		get_tree().quit(2)
 		return
@@ -224,7 +226,7 @@ func _process(delta: float) -> void:
 		get_window().size = resize_mid
 		print("V0: window resized to %s" % resize_mid)
 
-	if _phase == PHASE_ON and mode != "gpudirect":
+	if _phase == PHASE_ON and mode != "gpudirect" and mode != "render":
 		_capture_accum += delta
 		var period := 1.0 / capture_hz
 		if _capture_accum >= period:

@@ -107,7 +107,7 @@ func _on_feedback_submitted(feedback_id: String) -> void:
 ## État de la mise en œuvre
 
 - **V3** : l'API, la machine d'états, les réglages, les protections et l'écriture asynchrone des clips sont en place et testés (`tests/test_api.gd`) avec un backend factice réservé aux tests. Sans encodeur, le module répond `STATUS_UNAVAILABLE` (« no H.264 encoder in this version of the module ») et `start()` renvoie `ERR_UNAVAILABLE`.
-- **V4** : capture Vulkan. **V7** : tampon circulaire et vrais fichiers MP4 (vérifiés avec un encodeur de test).
+- **V4** : capture Vulkan. **V11** : capture Compatibility (OpenGL de bureau). **V7** : tampon circulaire et vrais fichiers MP4 (vérifiés avec un encodeur de test).
 - **V5, V6, V8** : encodeurs Media Foundation et VA-API, capture Direct3D 12. Tant qu'il n'y a pas d'encodeur, le module reste `UNAVAILABLE`.
 - **V10** : mode segments.
 - **V9** : l'état `PAUSED` est piloté par le garde-fou de performance (chute des fps du jeu, coût du module), et la fermeture n'attend jamais plus de 200 ms un thread du module.
