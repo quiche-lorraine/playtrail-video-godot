@@ -80,6 +80,7 @@ Le module essaie les GPU dans l'ordre de `/dev/dri/renderD*`. `LIBVA_DRIVER_NAME
 
 ## CI et releases
 
-- `.github/workflows/ci.yml` : compilation Windows et Linux x86_64 (`template_debug` et `template_release`), tests headless sur Godot 4.6.3 et 4.7.2, vérification et construction de l'archive (seulement `addons/playtrail_video/`, bibliothèques comprises).
+- `.github/workflows/ci.yml` : compilation Windows et Linux x86_64, tests sur Godot 4.6.3 et 4.7.2 (headless sous Linux ; Media Foundation et Direct3D 12 sous Windows), vérification et construction de l'archive (seulement `addons/playtrail_video/`, bibliothèques comprises).
+- Sur une PR, seules les bibliothèques `template_debug` sont compilées (les tests s'en servent) ; les `template_release` le sont sur `main`, pour l'archive. Une PR qui ne touche que la documentation (`docs/`, fichiers `.md`) ne lance pas la CI.
 - La CI ne tourne pas sur une PR en brouillon : la passer en « Ready for review ».
 - release-please, sur `main` : PR de release (`CHANGELOG.md`, `version.txt`) ; sa fusion crée le tag et la release GitHub, avec l'archive jointe.

@@ -7,6 +7,11 @@ on:
     # Draft pull requests do not run the CI: mark the pull request
     # "Ready for review" to start it.
     types: [opened, synchronize, reopened, ready_for_review]
+    # A pull request that only changes documentation runs nothing. (Pushes to
+    # main always run: release-please needs them, its own pull request included.)
+    paths-ignore:
+      - "docs/**"
+      - "**/*.md"
 
 permissions:
   contents: read
@@ -24,12 +29,10 @@ jobs:
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
+      # Pull requests build the debug libraries only (the tests use them); the
+      # release libraries are built on main, for the release archive.
       matrix:
-        include:
-          - { os: ubuntu-22.04, platform: linux, target: template_debug }
-          - { os: ubuntu-22.04, platform: linux, target: template_release }
-          - { os: windows-2025, platform: windows, target: template_debug }
-          - { os: windows-2025, platform: windows, target: template_release }
+        include: ${{ fromJSON(github.event_name == 'push' && '[{"os":"ubuntu-22.04","platform":"linux","target":"template_debug"},{"os":"ubuntu-22.04","platform":"linux","target":"template_release"},{"os":"windows-2025","platform":"windows","target":"template_debug"},{"os":"windows-2025","platform":"windows","target":"template_release"}]' || '[{"os":"ubuntu-22.04","platform":"linux","target":"template_debug"},{"os":"windows-2025","platform":"windows","target":"template_debug"}]') }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -201,9 +204,12 @@ jobs:
           git archive HEAD | tar -x -C staging
           mkdir -p staging/addons/playtrail_video/bin
           cp libs/* staging/addons/playtrail_video/bin/
-          # Every library the .gdextension names must be in the archive.
+          # Every library the .gdextension names must be in the archive (on
+          # main: pull requests build the debug libraries only).
           grep -oE 'bin/[^"]+' staging/addons/playtrail_video/playtrail_video.gdextension | while read -r f; do
-            test -f "staging/addons/playtrail_video/$f" || { echo "missing $f"; exit 1; }
+            if [ "$GITHUB_EVENT_NAME" = push ] || [[ "$f" == *template_debug* ]]; then
+              test -f "staging/addons/playtrail_video/$f" || { echo "missing $f"; exit 1; }
+            fi
           done
           (cd staging && zip -qr ../playtrail-video-godot.zip addons)
           unzip -l playtrail-video-godot.zip
