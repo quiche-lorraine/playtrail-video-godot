@@ -47,6 +47,7 @@ public:
 	void _test_use_test_encoder(const String &p_source);
 	void _test_inject_error(const String &p_reason);
 	void _test_set_paused(bool p_paused);
+	void _test_set_guard_timing(double p_drop_seconds, double p_recover_seconds, double p_cost_seconds, double p_budget_usec = 100.0);
 	Dictionary _test_get_backend_stats() const;
 	Ref<Image> _test_get_last_frame() const;
 	// Internal: called deferred on the main thread.
@@ -66,6 +67,8 @@ private:
 	void _disable(const String &p_reason);
 	void _install_backend(std::shared_ptr<playtrail::Backend> p_backend);
 	void _connect_render_frames();
+	void _on_process_frame();
+	double _fps_threshold() const;
 	void _on_frame_post_draw();
 	void _on_render_thread_step();
 
@@ -80,6 +83,24 @@ private:
 	int64_t clip_counter = 0;
 
 	bool connected = false;
+	bool process_connected = false;
+
+	// Performance guard (decision Q4), on the main thread.
+	struct Guard {
+		double drop_seconds = 3.0; // fps below the threshold this long: pause
+		double recover_seconds = 5.0; // fps back above it this long: resume
+		double cost_seconds = 5.0; // module over budget this long: slow down, then stop
+		int max_pauses = 3; // a further drop stops recording for the session
+		double budget_usec = 100.0; // rule 1: 0.1 ms per frame on the render thread
+		int64_t bucket_start_usec = 0;
+		int bucket_frames = 0;
+		double below = 0.0;
+		double above = 0.0;
+		double over_budget = 0.0;
+		int pauses = 0;
+		int rate_reductions = 0;
+	} guard;
+	bool paused_by_guard = false;
 };
 
 } // namespace godot

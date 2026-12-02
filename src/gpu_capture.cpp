@@ -1,5 +1,7 @@
 #include "gpu_capture.h"
 
+#include "thread_util.h"
+
 #include <algorithm>
 #include <chrono>
 #include <cstring>
@@ -157,6 +159,9 @@ void VulkanCapture::start(const Settings &p_settings, RID p_viewport, FrameSink 
 	frame_handler.reset();
 	capture_handler.reset();
 	startup_handler.reset();
+	cost_sum_nsec = 0;
+	cost_frames = 0;
+	rate_divisor = 1;
 	sink_time.reset();
 	captures = 0;
 	dropped = 0;
@@ -512,9 +517,10 @@ void VulkanCapture::on_render_frame() {
 			if (paused.load() || now < next_capture_usec) {
 				break;
 			}
-			next_capture_usec += period_usec;
+			const int64_t period = period_usec * rate_divisor.load();
+			next_capture_usec += period;
 			if (next_capture_usec < now) {
-				next_capture_usec = now + period_usec; // the game is slower than the capture rate
+				next_capture_usec = now + period; // the game is slower than the capture rate
 			}
 			Slot *free_slot = nullptr;
 			for (int i = 0; i < slot_count && free_slot == nullptr; i++) {
@@ -557,6 +563,8 @@ void VulkanCapture::on_render_frame() {
 
 	if (timed) {
 		const int64_t elapsed = now_nsec() - t0;
+		cost_sum_nsec.fetch_add(elapsed);
+		cost_frames.fetch_add(1);
 		frame_handler.add(elapsed);
 		if (startup) {
 			startup_handler.add(elapsed);
@@ -667,7 +675,7 @@ void VulkanCapture::_destroy_vk_objects() {
 	slot_count = 0;
 }
 
-void VulkanCapture::shutdown() {
+bool VulkanCapture::shutdown() {
 	// Called at extension shutdown (SCENE level), before Godot finalizes the
 	// RenderingDevice: the Vulkan device is still alive and no frame is being
 	// rendered any more.
@@ -676,8 +684,13 @@ void VulkanCapture::shutdown() {
 		builder.join(); // bounded: the shader compilation, only if quitting during start-up
 	}
 	reader_quit = true;
-	if (reader.joinable()) {
-		reader.join(); // the loop sleeps at most 1 ms between checks
+	// The loop sleeps at most 1 ms between checks, but the sink (encoder) may
+	// be stuck in a driver: never wait more than 200 ms (rule 2).
+	if (!join_with_timeout(reader, reader_done, 200)) {
+		slots.release(); // still used by the reader: kept until the process ends
+		slot_count = 0;
+		phase = PHASE_IDLE;
+		return false;
 	}
 	if (slots && device != VK_NULL_HANDLE && vk.DeviceWaitIdle != nullptr) {
 		RenderingServer *rs = RenderingServer::get_singleton();
@@ -690,6 +703,7 @@ void VulkanCapture::shutdown() {
 		_destroy_vk_objects();
 	}
 	phase = PHASE_IDLE;
+	return true;
 }
 
 Dictionary VulkanCapture::get_stats() const {

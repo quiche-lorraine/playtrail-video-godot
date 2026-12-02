@@ -54,11 +54,12 @@ bool SyntheticFrameSource::start(const RecorderSettings &p_settings, FrameSink p
 	return true;
 }
 
-void SyntheticFrameSource::shutdown() {
+bool SyntheticFrameSource::shutdown() {
 	quit = true;
 	if (thread.joinable()) {
-		thread.join();
+		thread.join(); // test source: its loop checks the flag every 2 ms
 	}
+	return true;
 }
 
 void SyntheticFrameSource::_loop(RecorderSettings p_settings, FrameSink p_sink) {

@@ -4,6 +4,7 @@
 #include <cstdio>
 #include <random>
 
+#include <godot_cpp/classes/display_server.hpp>
 #include <godot_cpp/classes/engine.hpp>
 #include <godot_cpp/classes/os.hpp>
 #include <godot_cpp/classes/project_settings.hpp>
@@ -12,6 +13,7 @@
 #include <godot_cpp/classes/time.hpp>
 #include <godot_cpp/classes/window.hpp>
 #include <godot_cpp/core/class_db.hpp>
+#include <godot_cpp/core/object.hpp>
 
 #include "capture_backend.h"
 #include "encoding_backend.h"
@@ -29,12 +31,18 @@ PlaytrailVideo::PlaytrailVideo() {
 	char tag[8];
 	std::snprintf(tag, sizeof(tag), "%04x", unsigned(device() & 0xffffu));
 	session_tag = String(tag);
+	// The writer thread only knows the singleton by id: it may outlive it.
+	const ObjectID id = ObjectID(get_instance_id());
 	writer.set_callbacks(
-			[this](const String &p_path, const Dictionary &p_info) {
-				call_deferred("emit_signal", "clip_saved", p_path, p_info);
+			[id](const String &p_path, const Dictionary &p_info) {
+				if (Object *self = ObjectDB::get_instance(id)) {
+					self->call_deferred("emit_signal", "clip_saved", p_path, p_info);
+				}
 			},
-			[this](const String &p_path, const String &p_reason) {
-				call_deferred("emit_signal", "clip_failed", p_path, p_reason);
+			[id](const String &p_path, const String &p_reason) {
+				if (Object *self = ObjectDB::get_instance(id)) {
+					self->call_deferred("emit_signal", "clip_failed", p_path, p_reason);
+				}
 			});
 	_install_backend(std::make_shared<playtrail::NullBackend>());
 }
@@ -144,6 +152,23 @@ Error PlaytrailVideo::start(const Dictionary &p_settings) {
 	if (backend->needs_render_frames()) {
 		_connect_render_frames();
 	}
+	if (!process_connected) {
+		SceneTree *tree = Object::cast_to<SceneTree>(Engine::get_singleton()->get_main_loop());
+		if (tree != nullptr) {
+			tree->connect("process_frame", callable_mp(this, &PlaytrailVideo::_on_process_frame));
+			process_connected = true;
+		}
+	}
+	const double drop = guard.drop_seconds;
+	const double recover = guard.recover_seconds;
+	const double cost = guard.cost_seconds;
+	const double budget = guard.budget_usec;
+	guard = Guard();
+	guard.budget_usec = budget;
+	guard.drop_seconds = drop;
+	guard.recover_seconds = recover;
+	guard.cost_seconds = cost;
+	paused_by_guard = false;
 	settings = requested;
 	output_dir_absolute = ProjectSettings::get_singleton()->globalize_path(settings.output_dir);
 	_set_status(STATUS_RECORDING, "");
@@ -238,6 +263,93 @@ void PlaytrailVideo::_test_inject_error(const String &p_reason) {
 	}
 }
 
+double PlaytrailVideo::_fps_threshold() const {
+	if (settings.min_game_fps > 0) {
+		return settings.min_game_fps;
+	}
+	// Auto: 90 % of the game's target rate, at least 30 when the target allows it.
+	double target = Engine::get_singleton()->get_max_fps();
+	if (target <= 0.0) {
+		DisplayServer *ds = DisplayServer::get_singleton();
+		const double refresh = ds != nullptr ? ds->screen_get_refresh_rate() : -1.0;
+		target = refresh > 0.0 ? refresh : 60.0;
+	}
+	const double threshold = 0.9 * target;
+	return target > 33.4 ? std::max(threshold, 30.0) : threshold;
+}
+
+void PlaytrailVideo::_on_process_frame() {
+	if (status != STATUS_RECORDING && status != STATUS_PAUSED) {
+		guard.bucket_start_usec = 0;
+		return;
+	}
+	const int64_t now = int64_t(Time::get_singleton()->get_ticks_usec());
+	if (guard.bucket_start_usec == 0) {
+		guard.bucket_start_usec = now;
+		guard.bucket_frames = 0;
+		return;
+	}
+	guard.bucket_frames++;
+	const double elapsed = double(now - guard.bucket_start_usec) / 1000000.0;
+	if (elapsed < 0.5) {
+		return; // decide on half-second buckets
+	}
+	const double fps = guard.bucket_frames / elapsed;
+	guard.bucket_start_usec = now;
+	guard.bucket_frames = 0;
+
+	// 1. The game is too slow: pause, so that the playtest measures stay true.
+	const double threshold = _fps_threshold();
+	if (status == STATUS_RECORDING) {
+		guard.below = fps < threshold ? guard.below + elapsed : 0.0;
+		if (guard.below >= guard.drop_seconds) {
+			guard.below = 0.0;
+			if (guard.pauses >= guard.max_pauses) {
+				_disable("the game runs below " + String::num(threshold, 0) + " fps too often");
+				return;
+			}
+			guard.pauses++;
+			backend->set_paused(true);
+			paused_by_guard = true;
+			_set_status(STATUS_PAUSED, "");
+			return;
+		}
+	} else if (paused_by_guard) {
+		guard.above = fps >= threshold ? guard.above + elapsed : 0.0;
+		if (guard.above >= guard.recover_seconds) {
+			guard.above = 0.0;
+			backend->set_paused(false);
+			paused_by_guard = false;
+			_set_status(STATUS_RECORDING, "");
+		}
+	}
+
+	// 2. The module itself costs too much on the render thread: capture half
+	// as often, then stop.
+	int64_t sum_nsec = 0;
+	int64_t frames = 0;
+	if (backend->take_render_cost(sum_nsec, frames) && frames > 0) {
+		const double mean_usec = double(sum_nsec) / double(frames) / 1000.0;
+		guard.over_budget = mean_usec > guard.budget_usec ? guard.over_budget + elapsed : 0.0;
+		if (guard.over_budget >= guard.cost_seconds) {
+			guard.over_budget = 0.0;
+			if (guard.rate_reductions >= 1) {
+				_disable("capture costs more than 0.1 ms per frame on this machine");
+				return;
+			}
+			guard.rate_reductions++;
+			backend->reduce_capture_rate();
+		}
+	}
+}
+
+void PlaytrailVideo::_test_set_guard_timing(double p_drop_seconds, double p_recover_seconds, double p_cost_seconds, double p_budget_usec) {
+	guard.budget_usec = p_budget_usec;
+	guard.drop_seconds = p_drop_seconds;
+	guard.recover_seconds = p_recover_seconds;
+	guard.cost_seconds = p_cost_seconds;
+}
+
 void PlaytrailVideo::_test_set_paused(bool p_paused) {
 	if (p_paused && status == STATUS_RECORDING) {
 		backend->set_paused(true);
@@ -315,9 +427,19 @@ void PlaytrailVideo::_connect_render_frames() {
 }
 
 void PlaytrailVideo::shutdown() {
+	// Never block the game's exit (rule 2): every wait below is bounded. A
+	// thread that does not return in time is left running, and what it uses is
+	// kept alive (the library itself is pinned, see thread_util.h).
 	writer.shutdown();
-	if (backend) {
-		backend->shutdown();
+	if (backend && !backend->shutdown()) {
+		new std::shared_ptr<playtrail::Backend>(backend); // intentionally never freed
+	}
+	if (process_connected) {
+		SceneTree *tree = Object::cast_to<SceneTree>(Engine::get_singleton()->get_main_loop());
+		if (tree != nullptr) {
+			tree->disconnect("process_frame", callable_mp(this, &PlaytrailVideo::_on_process_frame));
+		}
+		process_connected = false;
 	}
 	if (connected) {
 		RenderingServer *rs = RenderingServer::get_singleton();
@@ -369,6 +491,7 @@ void PlaytrailVideo::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("_test_use_fake_backend"), &PlaytrailVideo::_test_use_fake_backend);
 	ClassDB::bind_method(D_METHOD("_test_inject_error", "reason"), &PlaytrailVideo::_test_inject_error);
 	ClassDB::bind_method(D_METHOD("_test_set_paused", "paused"), &PlaytrailVideo::_test_set_paused);
+	ClassDB::bind_method(D_METHOD("_test_set_guard_timing", "drop_seconds", "recover_seconds", "cost_seconds", "budget_usec"), &PlaytrailVideo::_test_set_guard_timing, DEFVAL(100.0));
 	ClassDB::bind_method(D_METHOD("_on_backend_error", "reason"), &PlaytrailVideo::_on_backend_error);
 
 	ClassDB::bind_method(D_METHOD("_test_use_capture_backend"), &PlaytrailVideo::_test_use_capture_backend);

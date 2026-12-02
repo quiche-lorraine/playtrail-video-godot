@@ -135,14 +135,20 @@ Détails de mise en œuvre (V7) :
 
 ### 6.2 Performances
 
-- `PerfGuard` mesure à chaque frame le temps passé par le module sur le thread principal (et le thread de rendu). Si la moyenne glissante dépasse le budget (0,1 ms), il réduit la cadence, puis désactive.
-- Il surveille aussi les fps du jeu. Si elles passent sous un seuil (par défaut 90 % de la cible ou moins de 30 i/s) pendant plusieurs secondes, il **arrête la capture** pour ne pas fausser les mesures du playtest. Il la reprend quand le jeu revient à la normale ; après trois arrêts dans la session, il s'arrête pour de bon (décision Q4). Les arrêts sont comptés et visibles dans les métadonnées du clip.
+Le garde-fou tourne sur le thread principal (signal `process_frame` de l'arbre de scène). Il décide par tranches d'une demi-seconde :
+
+- **Chute des fps du jeu (décision Q4).** Sous le seuil pendant 3 s, la capture se met **en pause** (`STATUS_PAUSED`), pour ne pas fausser les mesures du playtest. Elle reprend après 5 s au-dessus du seuil. Trois pauses sont permises par session ; une quatrième chute arrête l'enregistrement pour la session (`STATUS_DISABLED`).
+- **Le seuil.** C'est `min_game_fps`, ou en automatique 90 % de la cadence visée par le jeu (`Engine.max_fps`, sinon la fréquence de l'écran, sinon 60), sans descendre sous 30 quand la cible le permet.
+- **Coût du module.** Sur le thread de rendu, le temps moyen par frame est mesuré par la capture elle-même. Au-dessus de 0,1 ms pendant 5 s, la capture prend une image sur deux ; si ça ne suffit pas, l'enregistrement s'arrête pour la session.
+- **Images perdues.** Les images perdues par la capture (encodeur en retard) sont comptées dans `dropped_frames` des clips.
 
 ### 6.3 Fermeture
 
-- `stop()` et la fermeture du jeu posent un drapeau d'arrêt et réveillent les threads ; on attend au plus quelques millisecondes.
-- Un clip en cours d'écriture est abandonné (le `.tmp` sera supprimé au prochain lancement).
-- Si un thread reste bloqué dans un pilote, il est détaché, et la bibliothèque est épinglée en mémoire (`GetModuleHandleEx(GET_MODULE_HANDLE_EX_FLAG_PIN)` sous Windows, `RTLD_NODELETE` sous Linux) pour que son code ne soit pas déchargé sous ses pieds.
+- `stop()` et la fermeture du jeu posent un drapeau d'arrêt et réveillent les threads.
+- **Attentes bornées.** À la fermeture, on attend au plus 200 ms le thread d'écriture et le thread de lecture de la capture (`join_with_timeout`, `src/thread_util.h`). En pratique, ils rendent la main en quelques millisecondes : le test de fermeture pendant l'écriture d'un clip 720p mesure 63 à 75 ms entre `quit()` et la fin du processus, fermeture de Godot comprise.
+- **Clip en cours.** Il est abandonné entre deux morceaux de 256 Ko ; le `.tmp` sera supprimé au prochain lancement.
+- **Thread bloqué.** Un thread encore bloqué (pilote, disque) est **détaché**. Tout ce qu'il utilise reste en mémoire : l'état partagé du thread d'écriture, et le backend entier pour la capture. La bibliothèque est épinglée dès son chargement (`GetModuleHandleEx(GET_MODULE_HANDLE_EX_FLAG_PIN)` sous Windows, `RTLD_NODELETE` sous Linux), pour que son code ne soit jamais déchargé sous ses pieds.
+- **Exceptions à la règle.** Deux attentes restent pleines, mais elles sont courtes et bornées par nature : la fin de la compilation du shader, si l'on quitte pendant les 0,1 s de démarrage de la capture, et `vkDeviceWaitIdle`, que Godot fait de toute façon juste après.
 
 ## 7. Activation et confidentialité
 

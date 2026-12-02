@@ -6,6 +6,7 @@
 #include <godot_cpp/godot.hpp>
 
 #include "playtrail_video.h"
+#include "thread_util.h"
 
 using namespace godot;
 
@@ -17,6 +18,7 @@ void initialize_playtrail_video_module(ModuleInitializationLevel p_level) {
 	if (p_level != MODULE_INITIALIZATION_LEVEL_SCENE) {
 		return;
 	}
+	playtrail::pin_library();
 	GDREGISTER_CLASS(PlaytrailVideo);
 	singleton = memnew(PlaytrailVideo);
 	Engine::get_singleton()->register_singleton(PlaytrailVideo::SINGLETON_NAME, singleton);

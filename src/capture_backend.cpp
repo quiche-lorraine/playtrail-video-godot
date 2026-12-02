@@ -54,8 +54,8 @@ void CaptureOnlyBackend::on_render_frame() {
 	capture.on_render_frame();
 }
 
-void CaptureOnlyBackend::shutdown() {
-	capture.shutdown();
+bool CaptureOnlyBackend::shutdown() {
+	return capture.shutdown();
 }
 
 Dictionary CaptureOnlyBackend::get_debug_stats() const {

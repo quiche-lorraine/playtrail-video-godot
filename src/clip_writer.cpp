@@ -1,5 +1,7 @@
 #include "clip_writer.h"
 
+#include "thread_util.h"
+
 #include <godot_cpp/classes/dir_access.hpp>
 #include <godot_cpp/classes/file_access.hpp>
 #include <godot_cpp/variant/packed_string_array.hpp>
@@ -13,28 +15,32 @@ ClipWriter::~ClipWriter() {
 }
 
 void ClipWriter::set_callbacks(SavedCallback p_saved, FailedCallback p_failed) {
-	on_saved = std::move(p_saved);
-	on_failed = std::move(p_failed);
+	std::lock_guard<std::mutex> lock(shared->mutex);
+	shared->on_saved = std::move(p_saved);
+	shared->on_failed = std::move(p_failed);
 }
 
 void ClipWriter::enqueue(Job p_job) {
 	{
-		std::lock_guard<std::mutex> lock(mutex);
+		std::lock_guard<std::mutex> lock(shared->mutex);
 		if (!thread.joinable()) {
-			quit = false;
-			thread = std::thread(&ClipWriter::_loop, this);
+			shared->quit = false;
+			shared->done = false;
+			thread = std::thread(&ClipWriter::_loop, shared);
 		}
-		jobs.push_back(std::move(p_job));
+		shared->jobs.push_back(std::move(p_job));
 	}
-	wake.notify_one();
+	shared->wake.notify_one();
 }
 
 void ClipWriter::abort_all(const String &p_reason) {
 	std::deque<Job> dropped;
+	FailedCallback on_failed;
 	{
-		std::lock_guard<std::mutex> lock(mutex);
-		dropped.swap(jobs);
-		abort_current = true;
+		std::lock_guard<std::mutex> lock(shared->mutex);
+		dropped.swap(shared->jobs);
+		shared->abort_current = true;
+		on_failed = shared->on_failed;
 	}
 	for (const Job &job : dropped) {
 		if (on_failed) {
@@ -43,38 +49,39 @@ void ClipWriter::abort_all(const String &p_reason) {
 	}
 }
 
-void ClipWriter::shutdown() {
+bool ClipWriter::shutdown(int p_timeout_msec) {
 	{
-		std::lock_guard<std::mutex> lock(mutex);
-		quit = true;
-		jobs.clear();
-		abort_current = true;
+		std::lock_guard<std::mutex> lock(shared->mutex);
+		shared->quit = true;
+		shared->jobs.clear();
+		shared->abort_current = true;
+		shared->on_saved = nullptr;
+		shared->on_failed = nullptr;
 	}
-	wake.notify_one();
-	if (thread.joinable()) {
-		thread.join();
-	}
+	shared->wake.notify_one();
+	return join_with_timeout(thread, shared->done, p_timeout_msec);
 }
 
-void ClipWriter::_loop() {
+void ClipWriter::_loop(std::shared_ptr<Shared> p_shared) {
 	while (true) {
 		Job job;
 		{
-			std::unique_lock<std::mutex> lock(mutex);
-			wake.wait(lock, [this] { return quit || !jobs.empty(); });
-			if (quit) {
-				return;
+			std::unique_lock<std::mutex> lock(p_shared->mutex);
+			p_shared->wake.wait(lock, [&] { return p_shared->quit || !p_shared->jobs.empty(); });
+			if (p_shared->quit) {
+				break;
 			}
-			job = std::move(jobs.front());
-			jobs.pop_front();
-			abort_current = false;
+			job = std::move(p_shared->jobs.front());
+			p_shared->jobs.pop_front();
+			p_shared->abort_current = false;
 		}
-		_process(job);
+		_process(*p_shared, job);
 	}
+	p_shared->done = true;
 }
 
-void ClipWriter::_prepare_directory(const String &p_directory) {
-	if (prepared_directory == p_directory) {
+void ClipWriter::_prepare_directory(Shared &p_shared, const String &p_directory) {
+	if (p_shared.prepared_directory == p_directory) {
 		return;
 	}
 	DirAccess::make_dir_recursive_absolute(p_directory);
@@ -85,10 +92,10 @@ void ClipWriter::_prepare_directory(const String &p_directory) {
 			DirAccess::remove_absolute(p_directory.path_join(files[i]));
 		}
 	}
-	prepared_directory = p_directory;
+	p_shared.prepared_directory = p_directory;
 }
 
-int64_t ClipWriter::_directory_usage(const String &p_directory) const {
+int64_t ClipWriter::_directory_usage(const String &p_directory) {
 	int64_t total = 0;
 	const PackedStringArray files = DirAccess::get_files_at(p_directory);
 	for (int64_t i = 0; i < files.size(); i++) {
@@ -100,14 +107,21 @@ int64_t ClipWriter::_directory_usage(const String &p_directory) const {
 	return total;
 }
 
-void ClipWriter::_process(const Job &p_job) {
+void ClipWriter::_process(Shared &p_shared, const Job &p_job) {
+	SavedCallback on_saved;
+	FailedCallback on_failed;
+	{
+		std::lock_guard<std::mutex> lock(p_shared.mutex);
+		on_saved = p_shared.on_saved;
+		on_failed = p_shared.on_failed;
+	}
 	auto fail = [&](const String &p_reason) {
 		if (on_failed) {
 			on_failed(p_job.path, p_reason);
 		}
 	};
 
-	_prepare_directory(p_job.directory);
+	_prepare_directory(p_shared, p_job.directory);
 	if (!DirAccess::dir_exists_absolute(p_job.directory)) {
 		fail("cannot create the output directory");
 		return;
@@ -126,11 +140,11 @@ void ClipWriter::_process(const Job &p_job) {
 	}
 	ClipMetadata meta;
 	String reason;
-	const bool ok = p_job.backend && p_job.backend->write_clip(p_job.seconds, file, meta, reason, abort_current);
+	const bool ok = p_job.backend && p_job.backend->write_clip(p_job.seconds, file, meta, reason, p_shared.abort_current);
 	const int64_t bytes = ok ? int64_t(file->get_position()) : 0;
 	file->close();
 	file.unref();
-	if (!ok || abort_current.load()) {
+	if (!ok || p_shared.abort_current.load()) {
 		DirAccess::remove_absolute(temporary);
 		fail(reason.is_empty() ? String("stopped") : reason);
 		return;

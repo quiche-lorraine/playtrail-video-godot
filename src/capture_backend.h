@@ -22,7 +22,12 @@ public:
 
 	bool needs_render_frames() const override { return true; }
 	void on_render_frame() override;
-	void shutdown() override;
+	bool shutdown() override;
+	bool take_render_cost(int64_t &r_sum_nsec, int64_t &r_frames) override {
+		capture.take_cost(r_sum_nsec, r_frames);
+		return true;
+	}
+	void reduce_capture_rate() override { capture.halve_rate(); }
 	godot::Dictionary get_debug_stats() const override;
 
 	void set_keep_last_frame(bool p_keep) { capture.set_keep_last_frame(p_keep); }

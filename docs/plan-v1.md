@@ -107,6 +107,8 @@ Ajouté le 2 décembre 2026 (Q5) : depuis Godot 4.6, les nouveaux projets Window
 
 **Acceptation** : test de fermeture pendant un encodage et pendant l'écriture d'un clip, sans attente mesurable ; test de chute de fps simulée.
 
+**Fait** : `tests/test_guard.gd` (trois pauses et reprises, puis arrêt pour la session à la quatrième chute) et `tests/test_shutdown.gd` (63 à 75 ms entre `quit()` et la fin du processus pendant l'écriture d'un clip 720p, fermeture de Godot comprise), sur 4.6.3 et 4.7.2. Le garde-fou de coût a été vérifié sur un vrai rendu (`tools/v9/cost_guard.gd`, budget abaissé) : cadence divisée par deux, puis arrêt.
+
 ## V10 — Mode segments
 
 - `segment_seconds` : fichiers successifs coupés sur les IDR, avec `clip_saved` pour chacun.

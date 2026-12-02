@@ -85,6 +85,14 @@ public:
 
 	// Any thread: frames dropped because every slot was busy (encoder late).
 	uint64_t dropped_count() const { return dropped.load(); }
+	// Main thread: render-thread time spent by the capture since the last
+	// call (performance guard).
+	void take_cost(int64_t &r_sum_nsec, int64_t &r_frames) {
+		r_sum_nsec = cost_sum_nsec.exchange(0);
+		r_frames = cost_frames.exchange(0);
+	}
+	// Main thread: capture every other frame from now on (performance guard).
+	void halve_rate() { rate_divisor.store(rate_divisor.load() * 2); }
 
 	// Main thread.
 	godot::Dictionary get_stats() const;
@@ -92,7 +100,9 @@ public:
 	bool get_last_frame(godot::PackedByteArray &r_nv12, int &r_width, int &r_height) const;
 
 	// Extension shutdown (SCENE level, before Godot finalizes the RenderingDevice).
-	void shutdown();
+	// Returns false if the reader thread had to be left running (stuck in the
+	// encoder): the capture images are then kept, never freed.
+	bool shutdown();
 
 private:
 	enum Phase {
@@ -193,6 +203,9 @@ private:
 	std::atomic<uint64_t> dropped{ 0 };
 	std::atomic<uint64_t> frames_read{ 0 };
 	std::atomic<int64_t> builder_usec{ 0 };
+	std::atomic<int64_t> cost_sum_nsec{ 0 };
+	std::atomic<int64_t> cost_frames{ 0 };
+	std::atomic<int> rate_divisor{ 1 };
 };
 
 } // namespace playtrail

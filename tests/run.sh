@@ -61,6 +61,21 @@ else
   echo "skip - ffprobe/ffmpeg not installed, clip files not checked"
 fi
 
+echo "-- performance guard"
+run "$ROOT" res://tests/test_guard.gd
+check_single_warning
+
+echo "-- quitting while a clip is written"
+run "$ROOT" res://tests/test_shutdown.gd
+ended_at="$(date +%s%3N)"
+quit_at="$(sed -n 's/^QUIT_AT //p' <<<"$LAST_OUT")"
+if [ -n "$quit_at" ] && [ $((ended_at - quit_at)) -lt 1500 ]; then
+  echo "ok   - the process ended $((ended_at - quit_at)) ms after quit() (engine shutdown included)"
+else
+  echo "FAIL - the process took $((ended_at - ${quit_at:-0})) ms to end after quit()"
+  status=1
+fi
+
 echo "-- without the addon"
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT

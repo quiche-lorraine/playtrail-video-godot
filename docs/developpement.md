@@ -19,7 +19,14 @@ La bibliothèque est écrite dans `addons/playtrail_video/bin/`. `godot-cpp` (so
 tests/run.sh /chemin/vers/Godot_v4.6.3-stable_linux.x86_64
 ```
 
-Le script vérifie l'extension dans le projet, l'API (backend factice), les clips MP4 (encodeur de test et images de synthèse), puis qu'un projet **sans** `addons/playtrail_video/` démarre sans erreur. Il échoue au moindre `ERROR` dans la sortie et à plus d'un avertissement par session.
+Le script vérifie, dans l'ordre :
+
+- l'extension dans le projet ;
+- l'API (backend factice) ;
+- les clips MP4 (encodeur de test et images de synthèse) ;
+- le garde-fou de performance (chute de fps simulée) ;
+- la fermeture pendant l'écriture d'un clip (moins de 1,5 s entre `quit()` et la fin du processus) ;
+- qu'un projet **sans** `addons/playtrail_video/` démarre sans erreur. Il échoue au moindre `ERROR` dans la sortie et à plus d'un avertissement par session.
 
 Les clips sont vérifiés avec `ffprobe` et `ffmpeg` s'ils sont installés (`apt install ffmpeg`). Ce sont des **outils de test seulement** : ils ne sont ni liés ni livrés, et leur licence ne touche pas le module.
 

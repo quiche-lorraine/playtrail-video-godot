@@ -41,25 +41,33 @@ public:
 	// Main thread. Pending clips fail with p_reason, the clip being written is
 	// abandoned at its next chunk. Never waits for the writer.
 	void abort_all(const godot::String &p_reason);
-	// Extension shutdown: abandons everything and joins the thread, which
-	// returns within one chunk write.
-	void shutdown();
+	// Extension shutdown: abandons everything and waits at most p_timeout_msec
+	// for the thread (it returns within one chunk write). Returns false if the
+	// thread was left running (stuck on the disk): its state stays alive.
+	bool shutdown(int p_timeout_msec = 200);
 
 private:
-	void _loop();
-	void _process(const Job &p_job);
-	void _prepare_directory(const godot::String &p_directory);
-	int64_t _directory_usage(const godot::String &p_directory) const;
+	// Everything the thread touches, shared with it, so that a thread left
+	// running at shutdown never uses freed memory.
+	struct Shared {
+		std::mutex mutex;
+		std::condition_variable wake;
+		std::deque<Job> jobs;
+		bool quit = false;
+		std::atomic<bool> abort_current{ false };
+		std::atomic<bool> done{ true };
+		godot::String prepared_directory;
+		SavedCallback on_saved;
+		FailedCallback on_failed;
+	};
 
-	std::mutex mutex;
-	std::condition_variable wake;
-	std::deque<Job> jobs;
+	static void _loop(std::shared_ptr<Shared> p_shared);
+	static void _process(Shared &p_shared, const Job &p_job);
+	static void _prepare_directory(Shared &p_shared, const godot::String &p_directory);
+	static int64_t _directory_usage(const godot::String &p_directory);
+
+	std::shared_ptr<Shared> shared = std::make_shared<Shared>();
 	std::thread thread;
-	bool quit = false;
-	std::atomic<bool> abort_current{ false };
-	godot::String prepared_directory;
-	SavedCallback on_saved;
-	FailedCallback on_failed;
 };
 
 } // namespace playtrail

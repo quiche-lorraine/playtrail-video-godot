@@ -25,8 +25,17 @@ public:
 	virtual void set_paused(bool p_paused) = 0;
 	virtual bool needs_render_frames() const { return false; }
 	virtual void on_render_frame() {}
-	virtual void shutdown() { stop(); }
+	virtual bool shutdown() {
+		stop();
+		return true;
+	}
 	virtual godot::Dictionary get_stats() const { return godot::Dictionary(); }
+	virtual bool take_cost(int64_t &r_sum_nsec, int64_t &r_frames) {
+		r_sum_nsec = 0;
+		r_frames = 0;
+		return false;
+	}
+	virtual void halve_rate() {}
 	// Any thread: frames lost so far by the source.
 	virtual uint64_t dropped_count() const { return 0; }
 };
@@ -40,8 +49,13 @@ public:
 	void set_paused(bool p_paused) override { capture.set_paused(p_paused); }
 	bool needs_render_frames() const override { return true; }
 	void on_render_frame() override { capture.on_render_frame(); }
-	void shutdown() override { capture.shutdown(); }
+	bool shutdown() override { return capture.shutdown(); }
 	godot::Dictionary get_stats() const override { return capture.get_stats(); }
+	bool take_cost(int64_t &r_sum_nsec, int64_t &r_frames) override {
+		capture.take_cost(r_sum_nsec, r_frames);
+		return true;
+	}
+	void halve_rate() override { capture.halve_rate(); }
 	uint64_t dropped_count() const override { return capture.dropped_count(); }
 
 private:
@@ -60,7 +74,7 @@ public:
 	bool start(const RecorderSettings &p_settings, FrameSink p_sink, FailureCallback p_on_failure, godot::String &r_reason) override;
 	void stop() override { quit = true; }
 	void set_paused(bool p_paused) override { paused = p_paused; }
-	void shutdown() override;
+	bool shutdown() override;
 	godot::Dictionary get_stats() const override;
 
 private:
@@ -87,7 +101,9 @@ public:
 
 	bool needs_render_frames() const override { return source->needs_render_frames(); }
 	void on_render_frame() override { source->on_render_frame(); }
-	void shutdown() override { source->shutdown(); }
+	bool shutdown() override { return source->shutdown(); }
+	bool take_render_cost(int64_t &r_sum_nsec, int64_t &r_frames) override { return source->take_cost(r_sum_nsec, r_frames); }
+	void reduce_capture_rate() override { source->halve_rate(); }
 	godot::Dictionary get_debug_stats() const override;
 
 private:

@@ -48,7 +48,20 @@ public:
 	virtual bool needs_render_frames() const { return false; }
 	virtual void on_render_frame() {}
 	// Extension shutdown: stop everything, release what can be released.
-	virtual void shutdown() { stop(); }
+	// Returns false if a thread had to be left running (the backend must then
+	// stay alive until the process ends).
+	virtual bool shutdown() {
+		stop();
+		return true;
+	}
+	// Performance guard (main thread): render-thread time since the last call,
+	// and a way to capture less often.
+	virtual bool take_render_cost(int64_t &r_sum_nsec, int64_t &r_frames) {
+		r_sum_nsec = 0;
+		r_frames = 0;
+		return false;
+	}
+	virtual void reduce_capture_rate() {}
 	// Tests and measurements.
 	virtual godot::Dictionary get_debug_stats() const { return godot::Dictionary(); }
 
