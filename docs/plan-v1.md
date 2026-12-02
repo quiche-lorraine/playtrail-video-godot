@@ -75,7 +75,7 @@ Décidé après V0 (`docs/v0-mesures.md`) : la lecture asynchrone de Godot dépa
 
 **Fait en partie** : en CI Windows (Godot 4.6.3 et 4.7.2), l'encodeur **logiciel** de Windows encode toutes les images de synthèse (207 sur 207, 4 à 5 ms par image sur son thread), en H.264 profil Main 1280×720, et `ffmpeg` décode les clips sans erreur. **Reste à tester à la main l'encodeur matériel** (NVIDIA, AMD, Intel), dont le pilotage asynchrone ne peut pas tourner en CI faute de GPU.
 
-Premier essai sur une vraie machine (2 décembre 2026 ; RTX 5060 Ti, Windows 11, Godot 4.6.3, rendu Vulkan) : la démo enregistre, F8 écrit le clip, et le clip se lit dans VLC. L'encodeur retenu par Windows n'a pas été relevé : la démo l'affiche désormais (`info.encoder`), pour confirmer que c'est bien l'encodeur matériel de NVIDIA.
+Premier essai sur une vraie machine (2 décembre 2026 ; RTX 5060 Ti, Windows 11, Godot 4.6.3, rendu Vulkan) : la démo enregistre, F8 écrit le clip, et le clip se lit dans VLC. La démo affiche ensuite `mf_hardware` : c'est bien l'encodeur matériel de NVIDIA. Mais un clip de 20 s demandé en durait 31,9 : cet encodeur ignore la taille de GOP (`AVEncMPVGOPSize`) et n'émet presque pas d'images IDR, si bien que le clip commence bien plus tôt. Corrigé en demandant une image clé toutes les 2 s (`AVEncVideoForceKeyFrame`) ; la CI vérifie désormais l'écart entre images clés dans les clips. **À vérifier de nouveau sur cette machine.**
 
 ## V6 — Capture Direct3D 12
 

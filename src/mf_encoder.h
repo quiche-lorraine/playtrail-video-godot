@@ -26,8 +26,9 @@ public:
 			godot::String &r_error) override;
 	void close() override;
 
-private:
 	struct State;
+
+private:
 	std::unique_ptr<State> state;
 };
 

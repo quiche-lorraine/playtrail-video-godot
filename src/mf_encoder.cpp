@@ -103,6 +103,8 @@ void set_codec_value(ICodecAPI *p_api, const GUID &p_key, ULONG p_value) {
 struct MfEncoder::State {
 	ComPtr<IMFTransform> transform;
 	ComPtr<IMFMediaEventGenerator> events; // asynchronous (hardware) encoders only
+	ComPtr<ICodecAPI> codec; // settings, and key frames on demand
+	int64_t last_keyframe_request_usec = INT64_MIN;
 	bool async = false;
 	bool hardware = false;
 	bool com_initialized = false;
@@ -230,6 +232,7 @@ bool MfEncoder::open(const Config &p_config, godot::String &r_error) {
 			transform->ProcessMessage(MFT_MESSAGE_NOTIFY_BEGIN_STREAMING, 0);
 			transform->ProcessMessage(MFT_MESSAGE_NOTIFY_START_OF_STREAM, 0);
 			s.transform = transform;
+			s.codec = codec;
 			s.async = is_async != 0;
 			s.hardware = hardware;
 		}
@@ -242,6 +245,7 @@ bool MfEncoder::open(const Config &p_config, godot::String &r_error) {
 		return false;
 	}
 	s.base_usec = INT64_MIN;
+	s.last_keyframe_request_usec = INT64_MIN;
 	s.pending_input_requests = 0;
 	return true;
 }
@@ -298,16 +302,21 @@ bool drain(IMFTransform *p_transform, MfEncoder *, bool p_provides_samples, DWOR
 				LONGLONG time = 0;
 				produced->GetSampleTime(&time);
 				out.pts_usec = p_base_usec + time / 10;
+				// A key frame is an IDR picture: read it from the stream, since
+				// not every encoder flags its samples.
 				UINT32 clean_point = 0;
-				out.keyframe = SUCCEEDED(produced->GetUINT32(MFSampleExtension_CleanPoint, &clean_point)) && clean_point;
-				// Some encoders keep SPS and PPS out of band: put them back before
-				// each key frame, as the MP4 writer expects.
 				bool has_sps = false;
-				for (DWORD i = 0; i + 4 < length && !has_sps; i++) {
-					if (data[i] == 0 && data[i + 1] == 0 && data[i + 2] == 1 && (data[i + 3] & 0x1f) == 7) {
-						has_sps = true;
+				bool has_idr = false;
+				for (DWORD i = 0; i + 3 < length; i++) {
+					if (data[i] == 0 && data[i + 1] == 0 && data[i + 2] == 1) {
+						const int nal_type = data[i + 3] & 0x1f;
+						has_sps = has_sps || nal_type == 7;
+						has_idr = has_idr || nal_type == 5;
 					}
 				}
+				out.keyframe = has_idr || (SUCCEEDED(produced->GetUINT32(MFSampleExtension_CleanPoint, &clean_point)) && clean_point);
+				// Some encoders keep SPS and PPS out of band: put them back before
+				// each key frame, as the MP4 writer expects.
 				if (out.keyframe && !has_sps) {
 					out.annex_b = r_sequence_header;
 				}
@@ -322,6 +331,19 @@ bool drain(IMFTransform *p_transform, MfEncoder *, bool p_provides_samples, DWOR
 		if (p_once) {
 			return true;
 		}
+	}
+}
+
+// Hardware encoders may ignore the GOP size: a key frame is also asked for
+// explicitly, once per interval, on the frame given to the encoder.
+void request_keyframe_if_due(MfEncoder::State &r_s, int64_t p_pts_usec) {
+	if (r_s.last_keyframe_request_usec != INT64_MIN &&
+			p_pts_usec - r_s.last_keyframe_request_usec < int64_t(r_s.config.keyframe_interval_msec) * 1000) {
+		return;
+	}
+	r_s.last_keyframe_request_usec = p_pts_usec;
+	if (r_s.codec) {
+		set_codec_value(r_s.codec.Get(), CODECAPI_AVEncVideoForceKeyFrame, 1);
 	}
 }
 
@@ -363,6 +385,7 @@ bool MfEncoder::encode(const uint8_t *p_nv12, size_t p_row_pitch, int64_t p_pts_
 	sample->SetSampleDuration(10000000LL / std::max(1, s.config.fps));
 
 	if (!s.async) {
+		request_keyframe_if_due(s, p_pts_usec);
 		const HRESULT hr = s.transform->ProcessInput(0, sample.Get(), 0);
 		if (FAILED(hr) && hr != MF_E_NOTACCEPTING) {
 			r_error = hr_text("ProcessInput", hr);
@@ -394,6 +417,7 @@ bool MfEncoder::encode(const uint8_t *p_nv12, size_t p_row_pitch, int64_t p_pts_
 			}
 		}
 		if (!fed && s.pending_input_requests > 0) {
+			request_keyframe_if_due(s, p_pts_usec);
 			const HRESULT in = s.transform->ProcessInput(0, sample.Get(), 0);
 			if (FAILED(in)) {
 				r_error = hr_text("ProcessInput", in);
