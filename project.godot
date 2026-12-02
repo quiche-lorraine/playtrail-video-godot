@@ -12,7 +12,7 @@ config_version=5
 
 config/name="Playtrail Video"
 config/description="Optional video clip recorder for Godot playtests (GDExtension, MIT)."
-run/main_scene="res://demo/v0_capture_bench/bench.tscn"
+run/main_scene="res://demo/clip_demo/clip_demo.tscn"
 config/features=PackedStringArray("4.6", "Forward Plus")
 
 [display]

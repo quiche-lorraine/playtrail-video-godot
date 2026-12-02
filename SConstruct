@@ -10,6 +10,10 @@ env.Append(CPPPATH=["src/", "thirdparty/vulkan-headers/include/"])
 if env["platform"] == "linux":
     env.Append(LIBS=["dl"])
 sources = Glob("src/*.cpp")
+if env["target"] == "template_release":
+    # Test backends and the test encoder never ship in a release build.
+    test_only = ["fake_backend.cpp", "pcm_test_encoder.cpp", "capture_backend.cpp"]
+    sources = [s for s in sources if s.name not in test_only]
 
 library = env.SharedLibrary(
     "addons/playtrail_video/bin/libplaytrail_video{}{}".format(env["suffix"], env["SHLIBSUFFIX"]),

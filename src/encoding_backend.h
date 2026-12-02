@@ -85,6 +85,7 @@ private:
 	GlCapture capture;
 };
 
+#ifdef DEBUG_ENABLED
 // Test source: a moving test pattern generated on its own thread, at the
 // requested rate and size (16:9). Used by the headless tests only.
 class SyntheticFrameSource : public FrameSource {
@@ -108,6 +109,7 @@ private:
 	std::atomic<bool> paused{ false };
 	std::atomic<uint64_t> frames{ 0 };
 };
+#endif // DEBUG_ENABLED
 
 // Capture + H.264 encoder + ring buffer + MP4 clips.
 class EncodingBackend : public Backend {

@@ -4,7 +4,7 @@ Enregistreur de clips vidéo pour Godot 4 (4.6 et 4.7), sous forme de GDExtensio
 
 C'est le module vidéo **facultatif** de [Playtrail](https://github.com/quiche-lorraine/playtrail), la plateforme de suivi de playtests. Il peut aussi servir seul, dans n'importe quel jeu Godot.
 
-> **État : en conception.** Rien n'est encore utilisable. Le plan est dans [`docs/plan-v1.md`](docs/plan-v1.md), l'architecture dans [`docs/architecture.md`](docs/architecture.md).
+> **État : sans encodeur.** L'API, la capture (Vulkan et OpenGL), le tampon circulaire, les clips MP4, le mode segments et les garde-fous sont faits et testés. Les encodeurs H.264 (Media Foundation, VA-API) et la capture Direct3D 12 attendent du matériel pour être développés : d'ici là, le module répond « indisponible ». Voir [`docs/plan-v1.md`](docs/plan-v1.md) et [`docs/integration.md`](docs/integration.md).
 
 ## Principes
 
@@ -18,16 +18,18 @@ C'est le module vidéo **facultatif** de [Playtrail](https://github.com/quiche-l
 
 | Système | Capture | Encodage |
 |---|---|---|
-| Windows x86_64 | Vulkan (Forward+, Mobile), puis Compatibility | Media Foundation (matériel NVIDIA, AMD, Intel, ou logiciel de Windows) |
-| Linux x86_64 | Vulkan (Forward+, Mobile), puis Compatibility | VA-API (sans VA-API, le module est indisponible) |
+| Windows x86_64 | Vulkan (Forward+, Mobile) et Compatibility ; Direct3D 12 à venir | Media Foundation, à venir (matériel NVIDIA, AMD, Intel, ou logiciel de Windows) |
+| Linux x86_64 | Vulkan (Forward+, Mobile) et Compatibility | VA-API, à venir (sans VA-API, le module est indisponible) |
 
-## Intégration (prévue)
+## Intégration
 
 1. Copier `addons/playtrail_video/` dans le projet.
 2. Créer deux préréglages d'export :
    - **Playtest** : ajoute l'étiquette de fonctionnalité `playtest` et garde `addons/playtrail_video/` ;
    - **Release** : exclut `addons/playtrail_video/*` par le filtre d'export. Le jeu publié ne contient alors aucun code natif.
-3. Avec Playtrail, il n'y a rien d'autre à faire : le SDK détecte le module et le pilote. Sans Playtrail, voir l'API dans `docs/api.md` (à venir).
+3. Avec Playtrail, il n'y a rien d'autre à faire : le SDK détecte le module et le pilote. Sans Playtrail, l'API est dans [`docs/api.md`](docs/api.md).
+
+Le détail : [`docs/integration.md`](docs/integration.md). Les licences : [`docs/licences.md`](docs/licences.md). La scène `demo/clip_demo/` montre l'usage (F8 pour sauver un clip).
 
 ## Développement
 

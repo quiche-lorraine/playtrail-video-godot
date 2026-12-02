@@ -128,6 +128,11 @@ Ajouté le 2 décembre 2026 (Q5) : depuis Godot 4.6, les nouveaux projets Window
 - `docs/api.md`, `docs/integration.md` : préréglages d'export « Playtest » et « Release », filtre d'export, vérification que le build Release ne contient aucun code natif.
 - Documentation des licences (Media Foundation, libva, et OpenH264 si retenu).
 
+**Fait** :
+- `demo/clip_demo/` est la scène principale du projet ; F8 sauve un clip.
+- `docs/integration.md` couvre les préréglages, le filtre d'export, la vérification d'un build Release et l'état par plateforme ; `docs/licences.md` couvre les licences.
+- Les fonctions `_test_*`, le backend factice, la source de synthèse et l'encodeur de test ne sont compilés que dans les builds `template_debug`.
+
 ## Après la v1
 
 - Encodeur logiciel de secours sous Linux (OpenH264 de Cisco), si le besoin se confirme.

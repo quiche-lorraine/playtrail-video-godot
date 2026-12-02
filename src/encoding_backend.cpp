@@ -57,6 +57,7 @@ bool GlFrameSource::start(const RecorderSettings &p_settings, FrameSink p_sink, 
 	return true;
 }
 
+#ifdef DEBUG_ENABLED
 // --- SyntheticFrameSource ----------------------------------------------------
 
 bool SyntheticFrameSource::start(const RecorderSettings &p_settings, FrameSink p_sink, FailureCallback, String &r_reason) {
@@ -125,6 +126,7 @@ Dictionary SyntheticFrameSource::get_stats() const {
 	d["captures"] = int64_t(frames.load());
 	return d;
 }
+#endif // DEBUG_ENABLED
 
 // --- EncodingBackend ---------------------------------------------------------
 

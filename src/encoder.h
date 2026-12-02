@@ -29,6 +29,7 @@ public:
 	virtual void close() = 0;
 };
 
+#ifdef DEBUG_ENABLED
 // Test encoder, without any dependency: key frames made of I_PCM macroblocks
 // (raw samples, valid H.264 but large), and P frames where every macroblock is
 // skipped (the picture freezes until the next key frame). It only exists to
@@ -52,5 +53,6 @@ private:
 	uint32_t frame_num = 0;
 	uint32_t idr_pic_id = 0;
 };
+#endif // DEBUG_ENABLED
 
 } // namespace playtrail

@@ -15,9 +15,13 @@
 #include <godot_cpp/core/class_db.hpp>
 #include <godot_cpp/core/object.hpp>
 
-#include "capture_backend.h"
 #include "encoding_backend.h"
+
+#ifdef DEBUG_ENABLED
+// Test-only backends: compiled in template_debug builds only.
+#include "capture_backend.h"
 #include "fake_backend.h"
+#endif
 #include "warn_once.h"
 
 namespace godot {
@@ -255,6 +259,7 @@ void PlaytrailVideo::_on_backend_error(const String &p_reason) {
 	}
 }
 
+#ifdef DEBUG_ENABLED
 void PlaytrailVideo::_test_use_fake_backend() {
 	if (status == STATUS_RECORDING || status == STATUS_PAUSED || status == STATUS_DISABLED) {
 		return;
@@ -262,12 +267,15 @@ void PlaytrailVideo::_test_use_fake_backend() {
 	_install_backend(std::make_shared<playtrail::FakeBackend>());
 	_ensure_initialized();
 }
+#endif // DEBUG_ENABLED
 
+#ifdef DEBUG_ENABLED
 void PlaytrailVideo::_test_inject_error(const String &p_reason) {
 	if (auto *fake = dynamic_cast<playtrail::FakeBackend *>(backend.get())) {
 		fake->inject_error(p_reason);
 	}
 }
+#endif // DEBUG_ENABLED
 
 double PlaytrailVideo::_fps_threshold() const {
 	if (settings.min_game_fps > 0) {
@@ -363,13 +371,16 @@ void PlaytrailVideo::_on_process_frame() {
 	}
 }
 
+#ifdef DEBUG_ENABLED
 void PlaytrailVideo::_test_set_guard_timing(double p_drop_seconds, double p_recover_seconds, double p_cost_seconds, double p_budget_usec) {
 	guard.budget_usec = p_budget_usec;
 	guard.drop_seconds = p_drop_seconds;
 	guard.recover_seconds = p_recover_seconds;
 	guard.cost_seconds = p_cost_seconds;
 }
+#endif // DEBUG_ENABLED
 
+#ifdef DEBUG_ENABLED
 void PlaytrailVideo::_test_set_paused(bool p_paused) {
 	if (p_paused && status == STATUS_RECORDING) {
 		backend->set_paused(true);
@@ -379,7 +390,9 @@ void PlaytrailVideo::_test_set_paused(bool p_paused) {
 		_set_status(STATUS_RECORDING, "");
 	}
 }
+#endif // DEBUG_ENABLED
 
+#ifdef DEBUG_ENABLED
 void PlaytrailVideo::_test_use_capture_backend() {
 	if (status == STATUS_RECORDING || status == STATUS_PAUSED || status == STATUS_DISABLED) {
 		return;
@@ -389,7 +402,9 @@ void PlaytrailVideo::_test_use_capture_backend() {
 	_install_backend(capture_backend);
 	_ensure_initialized();
 }
+#endif // DEBUG_ENABLED
 
+#ifdef DEBUG_ENABLED
 void PlaytrailVideo::_test_use_test_encoder(const String &p_source) {
 	// The whole pipeline (source, encoder, ring buffer, MP4) with the test
 	// encoder: "synthetic" frames (headless), or the game's viewport through
@@ -408,11 +423,15 @@ void PlaytrailVideo::_test_use_test_encoder(const String &p_source) {
 	_install_backend(std::make_shared<playtrail::EncodingBackend>(std::move(source), std::make_unique<playtrail::PcmTestEncoder>()));
 	_ensure_initialized();
 }
+#endif // DEBUG_ENABLED
 
+#ifdef DEBUG_ENABLED
 Dictionary PlaytrailVideo::_test_get_backend_stats() const {
 	return backend ? backend->get_debug_stats() : Dictionary();
 }
+#endif // DEBUG_ENABLED
 
+#ifdef DEBUG_ENABLED
 Ref<Image> PlaytrailVideo::_test_get_last_frame() const {
 	auto *capture_backend = dynamic_cast<playtrail::CaptureOnlyBackend *>(backend.get());
 	PackedByteArray nv12;
@@ -441,6 +460,7 @@ Ref<Image> PlaytrailVideo::_test_get_last_frame() const {
 	}
 	return Image::create_from_data(w, h, false, Image::FORMAT_RGB8, rgb);
 }
+#endif // DEBUG_ENABLED
 
 void PlaytrailVideo::_connect_render_frames() {
 	if (!connected) {
@@ -511,16 +531,20 @@ void PlaytrailVideo::_bind_methods() {
 	BIND_ENUM_CONSTANT(STATUS_PAUSED);
 	BIND_ENUM_CONSTANT(STATUS_DISABLED);
 
+#ifdef DEBUG_ENABLED
 	ClassDB::bind_method(D_METHOD("_test_use_fake_backend"), &PlaytrailVideo::_test_use_fake_backend);
 	ClassDB::bind_method(D_METHOD("_test_inject_error", "reason"), &PlaytrailVideo::_test_inject_error);
 	ClassDB::bind_method(D_METHOD("_test_set_paused", "paused"), &PlaytrailVideo::_test_set_paused);
 	ClassDB::bind_method(D_METHOD("_test_set_guard_timing", "drop_seconds", "recover_seconds", "cost_seconds", "budget_usec"), &PlaytrailVideo::_test_set_guard_timing, DEFVAL(100.0));
+#endif // DEBUG_ENABLED
 	ClassDB::bind_method(D_METHOD("_on_backend_error", "reason"), &PlaytrailVideo::_on_backend_error);
 
+#ifdef DEBUG_ENABLED
 	ClassDB::bind_method(D_METHOD("_test_use_capture_backend"), &PlaytrailVideo::_test_use_capture_backend);
 	ClassDB::bind_method(D_METHOD("_test_use_test_encoder", "source"), &PlaytrailVideo::_test_use_test_encoder);
 	ClassDB::bind_method(D_METHOD("_test_get_backend_stats"), &PlaytrailVideo::_test_get_backend_stats);
 	ClassDB::bind_method(D_METHOD("_test_get_last_frame"), &PlaytrailVideo::_test_get_last_frame);
+#endif // DEBUG_ENABLED
 }
 
 } // namespace godot

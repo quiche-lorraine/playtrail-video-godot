@@ -111,5 +111,6 @@ func _on_feedback_submitted(feedback_id: String) -> void:
 - **V5, V6, V8** : encodeurs Media Foundation et VA-API, capture Direct3D 12. Tant qu'il n'y a pas d'encodeur, le module reste `UNAVAILABLE`.
 - **V10** : mode segments.
 - **V9** : l'état `PAUSED` est piloté par le garde-fou de performance (chute des fps du jeu, coût du module), et la fermeture n'attend jamais plus de 200 ms un thread du module.
+- Les fonctions `_test_*` (tests et mesures) n'existent que dans les builds `template_debug`.
 - Un seul avertissement par session, quel que soit le nombre de problèmes : la raison reste lisible par `get_status_reason()`.
 - Les noms de fichiers : `clip_<AAAAMMJJ-HHMMSS UTC>_<4 chiffres hexadécimaux de session><numéro>_<reason>.mp4`.
