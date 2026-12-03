@@ -145,7 +145,7 @@ Ajouté le 2 décembre 2026 (Q5) : depuis Godot 4.6, les nouveaux projets Window
 
 - Encodeur logiciel de secours sous Linux (OpenH264 de Cisco), si le besoin se confirme.
 
-## Hors de ce dépôt (propositions seulement)
+## Dans les deux autres dépôts
 
 - **SDK** : détection du module, appel de `start()` quand les trois conditions sont réunies, `save_clip()` sur F8, erreur et crash, file d'envoi des clips, effacement après envoi.
 - **Plateforme** : activation par playtest, vidéo dans la liste de ce qui est collecté, réception et stockage des clips, rétention.
@@ -165,7 +165,8 @@ Prises le 2 décembre 2026.
 - **API GDScript. Validée telle quelle** (`docs/api.md`).
 - **Réglages par défaut. Validés** : 720p, 30 i/s, 3 Mbit/s au plus, 30 s en mémoire, 500 Mo au plus sur disque ; clips de 20 s côté SDK.
 - **Release 0.1.0. Attendre un encodeur** : la PR de release reste ouverte jusqu'à ce que le module enregistre vraiment sur au moins une plateforme.
-- **Contrat de données vidéo. Validé tel quel** (`docs/propositions/contrat-video.md`), à reporter dans les dépôts `playtrail` et `playtrail-sdk-godot` par une session qui y travaille.
+- **Contrat de données vidéo. Validé tel quel** (`docs/propositions/contrat-video.md`), à reporter dans les dépôts `playtrail` et `playtrail-sdk-godot`.
+- **Travail dans les autres dépôts. Décidé le 3 décembre 2026** : la même session peut modifier `playtrail` et `playtrail-sdk-godot`, en suivant le `CLAUDE.md` de chacun (la règle « on ne modifie jamais les deux autres dépôts depuis ici » est retirée).
 - **V5. Développé et vérifié avec la CI Windows** (encodeur logiciel de Windows) ; l'encodeur matériel sera testé à la main.
 - **Ordre des tickets. V7 avant V5** : V5 (Windows) ne se teste pas dans le conteneur Linux ; il attend une machine Windows.
 - **Mesure sur un vrai GPU. Plus tard** : notée comme à faire dans `docs/v2-prototype-gpu.md` et `docs/v4-capture-vulkan.md`. Faite le 2 décembre 2026 pour Vulkan sur NVIDIA (`docs/v4-capture-vulkan.md`) ; restent AMD, Intel et OpenGL.

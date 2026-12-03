@@ -6,7 +6,7 @@ Les deux autres dépôts :
 - `quiche-lorraine/playtrail` : la plateforme (Symfony, PostgreSQL/TimescaleDB, stockage S3), sous AGPL ;
 - `quiche-lorraine/playtrail-sdk-godot` : le SDK, un addon en **GDScript pur, sans GDExtension**, sous MIT.
 
-Ce module est dans un dépôt à part pour que la règle « pas de GDExtension » du SDK reste intacte. **On ne modifie jamais les deux autres dépôts depuis ici** : on y propose les changements (contrat de données, appels du SDK), et l'utilisatrice ou l'utilisateur les valide.
+Ce module est dans un dépôt à part pour que la règle « pas de GDExtension » du SDK reste intacte. Une même session peut travailler dans les trois dépôts : dans chacun, **on suit son propre `CLAUDE.md`** (plan, une branche et une PR par ticket, tests, analyse statique). Tout changement du contrat de données ou de l'API publique d'un dépôt passe d'abord par une proposition, validée par l'utilisatrice ou l'utilisateur.
 
 ## Langue et conventions
 
