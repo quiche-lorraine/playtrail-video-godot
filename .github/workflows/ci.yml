@@ -191,6 +191,9 @@ jobs:
             exit 1
           fi
           git archive HEAD | tar -t | grep -q '^addons/playtrail_video/playtrail_video.gdextension$'
+          # The libraries link godot-cpp statically: its notice ships with them.
+          git archive HEAD | tar -t | grep -q '^addons/playtrail_video/LICENSE$'
+          git archive HEAD | tar -t | grep -q '^addons/playtrail_video/THIRD_PARTY_NOTICES.md$'
 
       - uses: actions/download-artifact@v7
         with:

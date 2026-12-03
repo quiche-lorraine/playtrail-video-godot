@@ -7,7 +7,7 @@ Le module est sous licence **MIT** (`LICENSE`, copiée dans `addons/playtrail_vi
 | Élément | Licence | Note |
 |---|---|---|
 | Code du module (`src/`) | MIT | |
-| godot-cpp (lié statiquement) | MIT | sous-module `godot-cpp`, version 10.0.0 |
+| godot-cpp (lié statiquement) | MIT | sous-module `godot-cpp`, version 10.0.0 ; son avis de licence est livré dans `addons/playtrail_video/THIRD_PARTY_NOTICES.md` |
 
 Rien d'autre n'est lié au module.
 
