@@ -1,38 +1,46 @@
 # Playtrail Video for Godot
 
-Enregistreur de clips vidéo pour Godot 4 (4.6 et 4.7), sous forme de GDExtension. Il garde en mémoire les dernières secondes de jeu et écrit un clip MP4 (H.264) sur demande, sans bloquer le jeu. Licence : MIT.
+Video clip recorder for Godot 4 (4.6 and 4.7), as a GDExtension. It keeps the last seconds of gameplay in memory and writes an MP4 (H.264) clip on request, without blocking the game. License: MIT.
 
-C'est le module vidéo **facultatif** de [Playtrail](https://github.com/quiche-lorraine/playtrail), la plateforme de suivi de playtests. Il peut aussi servir seul, dans n'importe quel jeu Godot.
+It is the **optional** video module of Playtrail, a playtest tracking platform. It can also be used on its own, in any Godot game.
 
-> **État : enregistre sous Windows.** L'API, la capture (Vulkan et OpenGL), le tampon circulaire, les clips MP4, le mode segments, les garde-fous et l'encodeur Media Foundation sont faits et testés ; un clip a été vérifié sur une vraie machine NVIDIA. La capture Direct3D 12 (V6) est vérifiée en CI. L'encodeur Linux (V8, VA-API) est écrit et attend un test sur une machine Intel ou AMD. Voir [`docs/plan-v1.md`](docs/plan-v1.md) et [`docs/integration.md`](docs/integration.md).
+> **Status: records on Windows.** The API, capture (Vulkan and OpenGL), the ring buffer, MP4 clips, segment mode, the safeguards and the Media Foundation encoder are done and tested; a clip has been verified on a real NVIDIA machine. Direct3D 12 capture (V6) is verified in CI and on a real NVIDIA machine. The Linux encoder (V8, VA-API) is written and awaits a test on an Intel or AMD machine. See [`docs/plan-v1.md`](docs/plan-v1.md) and [`docs/integration.md`](docs/integration.md).
 
-## Principes
+## Principles
 
-- **Seulement pendant les playtests.** Le module ne démarre jamais tout seul. Avec Playtrail, il faut à la fois que le build soit un build de playtest, que le studio ait activé la vidéo pour ce playtest et que le testeur, identifié, l'ait acceptée. Une session anonyme n'enregistre jamais.
-- **Jamais au détriment du jeu.** Moins de 0,1 ms par frame en moyenne sur le thread principal. Toute erreur désactive l'enregistrement pour la session, avec un seul avertissement. Il s'arrête de lui-même si les fps du jeu chutent, et n'attend jamais l'encodeur à la fermeture.
-- **Rien sur le réseau.** Le module écrit des fichiers ; c'est le SDK Playtrail (ou votre jeu) qui les envoie, puis les efface.
-- **Pas de son**, 720p et 30 i/s par défaut, débit plafonné.
-- **Licences compatibles MIT** : Media Foundation sous Windows, VA-API sous Linux. Ni x264, ni FFmpeg GPL.
+- **Only during playtests.** The module never starts on its own. With Playtrail, the build must be a playtest build, the studio must have enabled video for this playtest, and the tester, identified, must have accepted it. An anonymous session never records.
+- **Never at the game's expense.** Less than 0.1 ms per frame on average on the main thread. Any error disables recording for the session, with a single warning. It stops by itself if the game's fps drop, and never waits for the encoder on shutdown.
+- **Nothing on the network.** The module writes files; the Playtrail SDK (or your game) sends them, then deletes them.
+- **No sound**, 720p and 30 fps by default, capped bitrate.
+- **MIT-compatible licenses**: Media Foundation on Windows, VA-API on Linux. No x264, no GPL FFmpeg.
 
-## Plateformes
+## Platforms
 
-| Système | Capture | Encodage |
+| System | Capture | Encoding |
 |---|---|---|
-| Windows x86_64 | Direct3D 12, Vulkan (Forward+, Mobile) et Compatibility | Media Foundation (matériel NVIDIA, AMD, Intel, ou logiciel de Windows) |
-| Linux x86_64 | Vulkan (Forward+, Mobile) et Compatibility | VA-API, Intel et AMD (à tester sur du matériel ; indisponible sans VA-API, et sur NVIDIA) |
+| Windows x86_64 | Direct3D 12, Vulkan (Forward+, Mobile) and Compatibility | Media Foundation (NVIDIA, AMD, Intel hardware, or Windows software encoder) |
+| Linux x86_64 | Vulkan (Forward+, Mobile) and Compatibility | VA-API, Intel and AMD (to be tested on hardware; unavailable without VA-API, and on NVIDIA) |
 
-## Intégration
+## Integration
 
-1. Copier `addons/playtrail_video/` dans le projet.
-2. Créer deux préréglages d'export :
-   - **Playtest** : ajoute l'étiquette de fonctionnalité `playtest` et garde `addons/playtrail_video/` ;
-   - **Release** : exclut `addons/playtrail_video/*` par le filtre d'export. Le jeu publié ne contient alors aucun code natif.
-3. Avec Playtrail, il n'y a rien d'autre à faire : le SDK détecte le module et le pilote. Sans Playtrail, l'API est dans [`docs/api.md`](docs/api.md).
+1. Copy `addons/playtrail_video/` into the project.
+2. Create two export presets:
+   - **Playtest**: adds the `playtest` feature tag and keeps `addons/playtrail_video/`;
+   - **Release**: excludes `addons/playtrail_video/*` with the export filter. The published game then contains no native code.
+3. With Playtrail, there is nothing else to do: the SDK detects the module and drives it. Without Playtrail, the API is in [`docs/api.md`](docs/api.md).
 
-Le détail : [`docs/integration.md`](docs/integration.md). Les licences : [`docs/licences.md`](docs/licences.md). La scène `demo/clip_demo/` montre l'usage (F8 pour sauver un clip).
+Details: [`docs/integration.md`](docs/integration.md). Licenses: [`docs/licenses.md`](docs/licenses.md). The `demo/clip_demo/` scene shows the usage (F8 to save a clip).
 
-## Développement
+## Development
 
-- `godot-cpp` est un sous-module : `git clone --recursive`.
-- La scène de mesure du ticket V0 est dans `demo/v0_capture_bench/`, avec `tools/v0/run_bench.sh` pour la lancer.
-- Les règles du projet sont dans [`CLAUDE.md`](CLAUDE.md).
+- `godot-cpp` is a submodule: `git clone --recursive`.
+- The measurement scene of ticket V0 is in `demo/v0_capture_bench/`, with `tools/v0/run_bench.sh` to run it.
+- The project rules, for contributors and coding agents, are in [`AGENTS.md`](AGENTS.md); see also [`CONTRIBUTING.md`](CONTRIBUTING.md).
+
+## Contributing
+
+See [`CONTRIBUTING.md`](CONTRIBUTING.md) for how to build, test and submit changes.
+
+## License
+
+MIT, see [`LICENSE`](LICENSE). Third-party notices are in [`addons/playtrail_video/THIRD_PARTY_NOTICES.md`](addons/playtrail_video/THIRD_PARTY_NOTICES.md).

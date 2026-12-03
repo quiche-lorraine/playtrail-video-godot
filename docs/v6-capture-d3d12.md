@@ -1,71 +1,71 @@
-# V6 — Capture Direct3D 12
+# V6 — Direct3D 12 capture
 
-Depuis Godot 4.6, les nouveaux projets Windows utilisent Direct3D 12 par défaut. Ce ticket étend la capture directe sur le GPU (V4) à ce pilote, avec le même shader, le même rythme et les mêmes garde-fous.
+Since Godot 4.6, new Windows projects use Direct3D 12 by default. This ticket extends direct capture on the GPU (V4) to this driver, with the same shader, the same pacing and the same safeguards.
 
-## Ce qui change
+## What changes
 
-- **Une capture, deux pilotes.** `GpuCapture` (anciennement `VulkanCapture`, `src/gpu_capture.*`) garde tout ce qui est commun : shader NV12, thread de construction, suivi des images par nombre de frames, thread de lecture, garde-fous. Ce qui dépend du pilote, c'est-à-dire les images que le CPU peut lire, passe derrière une interface (`CaptureImages`, `src/capture_images.h`) :
-  - Vulkan (`src/vk_capture_images.cpp`) : inchangé, des images en tuilage linéaire dans une mémoire visible par le CPU ;
-  - Direct3D 12 (`src/d3d12_capture_images.cpp`, Windows seulement), détaillé ci-dessous.
-- **Les images D3D12 et leur lecture**, selon l'architecture que rapporte Direct3D 12 (l'autre façon sert de repli ; la façon retenue est dans les statistiques, `d3d12_readback`) :
-  - **carte dédiée** (`copy_queue`) : des textures `R8` en mémoire vidéo. Une fois passée la barrière de Godot pour la frame qui les a écrites, le thread de lecture les copie dans un tampon de lecture (`READBACK`, mémoire système en cache) avec **sa propre file de copie**, attend cette copie sur son thread, puis lit le tampon. Rien n'est ajouté à la file de Godot ;
-  - **mémoire unifiée** (`cpu_heap` : GPU intégré, WARP) : des textures dans un tas « personnalisé » en mémoire système (`WRITE_BACK`, `L0`), où le GPU écrit directement, lues avec `ID3D12Resource::ReadFromSubresource`. Rapide là (0,2 ms par image sur WARP, contre 16 ms avec la file de copie), mais 17 ms par image sur une carte dédiée (voir plus bas).
-- **Barrières.** Les textures sont créées pour l'accès simultané : Godot ne pose alors aucune barrière dessus, et elles reviennent d'elles-mêmes à l'état commun à la fin de chaque soumission, ce qui permet à la file de copie de les lire. Si le pilote refuse cette combinaison, d'autres variantes sont essayées ; celle retenue est donnée dans les statistiques (`d3d12_variant`).
-- **Fermeture.** Une barrière (`ID3D12Fence`) est signalée sur la file de Godot, puis attendue **500 ms au plus**. Au-delà, les images sont gardées jusqu'à la fin du processus plutôt que libérées trop tôt (règle 2).
-- **Pas de nouvelle dépendance.** Direct3D 12 est atteint par ses interfaces COM, sur le périphérique de Godot : pas de bibliothèque d'import, aucune DLL chargée par le module.
+- **One capture, two drivers.** `GpuCapture` (formerly `VulkanCapture`, `src/gpu_capture.*`) keeps everything that is shared: NV12 shader, build thread, tracking of images by frame count, reader thread, safeguards. What depends on the driver, that is the images the CPU can read, goes behind an interface (`CaptureImages`, `src/capture_images.h`):
+  - Vulkan (`src/vk_capture_images.cpp`): unchanged, images with linear tiling in CPU-visible memory;
+  - Direct3D 12 (`src/d3d12_capture_images.cpp`, Windows only), detailed below.
+- **The D3D12 images and their readback**, according to the architecture Direct3D 12 reports (the other method serves as a fallback; the method chosen is in the statistics, `d3d12_readback`):
+  - **dedicated card** (`copy_queue`): `R8` textures in video memory. Once Godot's fence for the frame that wrote them has passed, the reader thread copies them into a readback buffer (`READBACK`, cached system memory) with **its own copy queue**, waits for this copy on its own thread, then reads the buffer. Nothing is added to Godot's queue;
+  - **unified memory** (`cpu_heap`: integrated GPU, WARP): textures in a "custom" heap in system memory (`WRITE_BACK`, `L0`), where the GPU writes directly, read with `ID3D12Resource::ReadFromSubresource`. Fast there (0.2 ms per frame on WARP, against 16 ms with the copy queue), but 17 ms per frame on a dedicated card (see below).
+- **Barriers.** The textures are created for simultaneous access: Godot then places no barriers on them, and they return by themselves to the common state at the end of each submission, which lets the copy queue read them. If the driver refuses this combination, other variants are tried; the one chosen is given in the statistics (`d3d12_variant`).
+- **Shutdown.** A fence (`ID3D12Fence`) is signalled on Godot's queue, then waited on for **500 ms at most**. Beyond that, the images are kept until the end of the process rather than freed too early (rule 2).
+- **No new dependency.** Direct3D 12 is reached through its COM interfaces, on Godot's device: no import library, no DLL loaded by the module.
 
-## Écart avec le plan
+## Deviation from the plan
 
-Le plan prévoyait de passer la texture **directement** à l'encodeur matériel de Media Foundation, sans copie CPU (ressource partagée ouverte par D3D11). V6 passe d'abord par le CPU, comme Vulkan :
+The plan was to pass the texture **directly** to the Media Foundation hardware encoder, without a CPU copy (shared resource opened by D3D11). V6 goes through the CPU first, like Vulkan:
 
-- tout le reste du pipeline (encodeur, tampon, MP4, garde-fous) est partagé et déjà vérifié, et l'encodeur logiciel de secours de Windows ne prend que des images en mémoire ;
-- la copie se fait sur le thread de lecture, jamais sur le thread principal ni sur le thread de rendu.
+- the whole rest of the pipeline (encoder, buffer, MP4, safeguards) is shared and already verified, and the Windows fallback software encoder only accepts frames in memory;
+- the copy happens on the reader thread, never on the main thread or the render thread.
 
-Le passage sans copie reste une optimisation possible si une mesure sur un vrai GPU montre que la copie pèse.
+The zero-copy path remains a possible optimisation if a measurement on a real GPU shows that the copy matters.
 
-## Mesures en CI (WARP)
+## Measurements in CI (WARP)
 
-Les machines Windows de GitHub n'ont pas de GPU : Godot y tourne en Direct3D 12 sur **WARP**, le GPU logiciel de Windows (« Microsoft Basic Render Driver », niveau 12_0). Les chiffres de temps ne valent donc pas pour une vraie machine ; la vérification porte sur l'exactitude.
+GitHub's Windows machines have no GPU: Godot runs there in Direct3D 12 on **WARP**, the Windows software GPU ("Microsoft Basic Render Driver", feature level 12_0). The timing figures therefore do not apply to a real machine; the check is about correctness.
 
-| | Capture seule | Pipeline complet (Media Foundation) |
+| | Capture only | Full pipeline (Media Foundation) |
 |---|---|---|
-| Variante retenue | accès simultané, état initial « render target » | idem |
-| Images capturées / perdues | 61 / 0 | 128 / 0 |
-| Thread de rendu, moyenne par frame | 21 µs | 13 µs |
-| Thread de rendu, pire frame (démarrage compris) | 0,24 ms | 0,11 ms |
-| Construction (thread à part) | 7 ms | 10 ms |
-| PSNR face à la capture de Godot | **41,6 dB** | |
+| Variant chosen | simultaneous access, initial state "render target" | same |
+| Frames captured / lost | 61 / 0 | 128 / 0 |
+| Render thread, mean per frame | 21 µs | 13 µs |
+| Render thread, worst frame (start included) | 0.24 ms | 0.11 ms |
+| Build (separate thread) | 7 ms | 10 ms |
+| PSNR against Godot's capture | **41.6 dB** | |
 
-- Le clip produit par le pipeline par défaut du module (capture choisie selon le rendu, encodeur Media Foundation) est lu et décodé sans erreur par `ffprobe` et `ffmpeg`.
-- Lecture par le CPU (première version, `ReadFromSubresource`) : environ 0,18 ms par image sur WARP, sur le thread de lecture.
+- The clip produced by the module's default pipeline (capture chosen according to the renderer, Media Foundation encoder) is read and decoded without errors by `ffprobe` and `ffmpeg`.
+- CPU readback (first version, `ReadFromSubresource`): about 0.18 ms per frame on WARP, on the reader thread.
 
-## Mesure sur un vrai GPU (2 décembre 2026)
+## Measurement on a real GPU (2 December 2026)
 
-RTX 5060 Ti (Direct3D 12, niveau 12_0), Ryzen 7 5800X, Windows 11, Godot 4.6.3, scène `full` avec 300 objets, jeu à 60 i/s, capture à 30 i/s, 3 cycles de 10 s. Première version (tas en mémoire système, `ReadFromSubresource`).
+RTX 5060 Ti (Direct3D 12, feature level 12_0), Ryzen 7 5800X, Windows 11, Godot 4.6.3, `full` scene with 300 objects, game at 60 fps, capture at 30 fps, 3 cycles of 10 s. First version (heap in system memory, `ReadFromSubresource`).
 
-| | Valeurs (trois phases) |
+| | Values (three phases) |
 |---|---|
-| Thread de rendu, moyenne par frame | **3,7 / 3,5 / 3,4 µs** |
-| Thread de rendu, pire frame | 95 / 66 / 78 µs |
-| Images capturées / perdues | 360 par phase / 0 |
-| Thread principal, avec et sans capture | 1,17 contre 1,15 ms (+17 µs ± 7) |
-| PSNR face à la capture de Godot (`--static=1`) | 35,8 dB |
-| **Lecture par le CPU (`ReadFromSubresource`)** | **17,2 ms par image** |
+| Render thread, mean per frame | **3.7 / 3.5 / 3.4 µs** |
+| Render thread, worst frame | 95 / 66 / 78 µs |
+| Frames captured / lost | 360 per phase / 0 |
+| Main thread, with and without capture | 1.17 against 1.15 ms (+17 µs ± 7) |
+| PSNR against Godot's capture (`--static=1`) | 35.8 dB |
+| **CPU readback (`ReadFromSubresource`)** | **17.2 ms per frame** |
 
-Le thread de rendu tient le budget comme avec Vulkan (3,4 µs sur la même carte). Mais lire une texture d'un tas en mémoire système sur une carte dédiée est très lent : 17 ms par image sur le thread de lecture, soit la moitié d'un cœur à 30 i/s. D'où la file de copie sur les cartes dédiées, qui ramène cette lecture à une copie GPU et une lecture de mémoire en cache.
+The render thread stays within budget as with Vulkan (3.4 µs on the same card). But reading a texture from a heap in system memory on a dedicated card is very slow: 17 ms per frame on the reader thread, i.e. half a core at 30 fps. Hence the copy queue on dedicated cards, which turns this readback into a GPU copy and a read of cached memory.
 
-Même carte, même protocole, avec la file de copie (`d3d12_readback` : `copy_queue`) :
+Same card, same protocol, with the copy queue (`d3d12_readback`: `copy_queue`):
 
-| | Valeurs (trois phases) |
+| | Values (three phases) |
 |---|---|
-| **Lecture (copie GPU, attente, lecture du tampon)** | **0,28 / 0,42 / 0,26 ms par image** (p95 0,39 à 0,64 ms) |
-| Thread de rendu, moyenne par frame | 4,1 / 4,0 / 4,7 µs |
-| Thread de rendu, pire frame | 96 / 58 / 115 µs |
-| Images capturées / perdues | 357 à 360 par phase / 0 |
-| Thread principal, avec et sans capture | 1,44 contre 1,42 ms (+28 µs ± 12) |
+| **Readback (GPU copy, wait, buffer read)** | **0.28 / 0.42 / 0.26 ms per frame** (p95 0.39 to 0.64 ms) |
+| Render thread, mean per frame | 4.1 / 4.0 / 4.7 µs |
+| Render thread, worst frame | 96 / 58 / 115 µs |
+| Frames captured / lost | 357 to 360 per phase / 0 |
+| Main thread, with and without capture | 1.44 against 1.42 ms (+28 µs ± 12) |
 
-La lecture coûte 40 à 65 fois moins qu'avec le tas en mémoire système. Le thread principal reste sous le budget de 100 µs. La machine était plus chargée pendant cette mesure que pendant les précédentes : une frame sans capture y prenait 1,42 ms contre 1,15 ms, et la copie de référence de 3,7 Mo 808 µs contre 612 µs. L'écart de +28 µs n'est donc pas comparable tel quel aux mesures Vulkan. La CI teste les deux façons sur WARP (la file de copie y est forcée par `PLAYTRAIL_VIDEO_D3D12_READBACK=copy_queue`, réglage des builds de debug seulement).
+The readback costs 40 to 65 times less than with the heap in system memory. The main thread stays under the 100 µs budget. The machine was more loaded during this measurement than during the previous ones: a frame without capture took 1.42 ms against 1.15 ms, and the reference copy of 3.7 MB 808 µs against 612 µs. The +28 µs difference is therefore not directly comparable with the Vulkan measurements. The CI tests both methods on WARP (the copy queue is forced there by `PLAYTRAIL_VIDEO_D3D12_READBACK=copy_queue`, a setting for debug builds only).
 
-## Reste à faire
+## Left to do
 
-- **Encodeur matériel** sur une vraie machine en Direct3D 12 (la démo affiche l'encodeur utilisé).
+- **Hardware encoder** on a real machine in Direct3D 12 (the demo shows the encoder in use).

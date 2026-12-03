@@ -1,82 +1,82 @@
-# V2 — Prototype de capture directe sur le GPU
+# V2 — Prototype of direct capture on the GPU
 
-**Question** : capturer le viewport sans la recopie imposée par Godot (V0) tient-il le budget de **0,1 ms par frame en moyenne** sur le thread principal ?
+**Question**: does capturing the viewport without the copy imposed by Godot (V0) stay within the budget of **0.1 ms per frame on average** on the main thread?
 
-**Réponse courte** : **oui, largement**. Le coût est d'environ **25 µs par capture** (p95 32 à 38 µs). Pour un jeu à 60 i/s capturé à 30 i/s, cela fait environ **0,012 ms par frame en moyenne**, huit fois sous le budget et 15 à 25 fois moins que la lecture asynchrone de Godot. Une seule réserve : l'initialisation compile un shader sur le thread de rendu, ce qui provoque un à-coup unique au premier `start()` (voir « Limites »).
+**Short answer**: **yes, by a wide margin**. The cost is about **25 µs per capture** (p95 32 to 38 µs). For a game at 60 fps captured at 30 fps, that makes about **0.012 ms per frame on average**, eight times under the budget and 15 to 25 times less than Godot's asynchronous readback. One caveat only: initialisation compiles a shader on the render thread, which causes a single stutter on the first `start()` (see "Limitations").
 
-> **Même réserve qu'en V0.** Le conteneur n'a pas de GPU : Vulkan y passe par llvmpipe, un GPU logiciel qui exécute le shader sur le CPU, en partie sur le thread principal. La comparaison avec et sans capture (+3,5 à +4,2 ms ici) est donc dominée par ce GPU logiciel et ne vaut rien pour une vraie machine. Les chiffres retenus sont **mesurés dans l'extension elle-même** : le temps passé par le module sur le thread de rendu, qui ne comprend que l'enregistrement des commandes, pas leur exécution par le GPU. Confirmé depuis sur un vrai GPU (NVIDIA RTX 5060 Ti, 3,4 µs par frame en moyenne) : voir `docs/v4-capture-vulkan.md`.
+> **Same caveat as in V0.** The container has no GPU: Vulkan there goes through llvmpipe, a software GPU that runs the shader on the CPU, partly on the main thread. The comparison with and without capture (+3.5 to +4.2 ms here) is therefore dominated by this software GPU and is worthless for a real machine. The figures used are **measured within the extension itself**: the time spent by the module on the render thread, which only includes recording the commands, not their execution by the GPU. Since confirmed on a real GPU (NVIDIA RTX 5060 Ti, 3.4 µs per frame on average): see `docs/v4-capture-vulkan.md`.
 
-## Ce qui a été construit
+## What was built
 
-Le détail est dans `docs/architecture.md` §3.1. En bref :
+The details are in `docs/architecture.md` §3.1. In short:
 
-1. **Les images de capture.** L'extension crée 4 images `R8` en tuilage linéaire, dans une mémoire visible par le CPU (en cache et « coherent » ici). Elle les confie à Godot par `texture_create_from_extension()`, et Godot pose lui-même les barrières.
-2. **La capture.** À chaque capture, sur le thread de rendu, un shader de calcul lit la texture du viewport et écrit une image **NV12** en 720p (BT.709, plage limitée). Il est enregistré dans la frame de Godot.
-3. **La lecture.** Un thread à part recopie l'image NV12 (1,4 Mo) quand Godot a attendu la barrière de la frame qui l'a écrite (`frame_queue_size` + 1 frames plus tard). Le thread de rendu n'attend jamais.
-4. **Le pilotage.** Des fonctions internes `_probe_*` du singleton pilotent le prototype depuis la scène de mesure (mode `gpudirect`). Elles ne font pas partie de l'API publique et disparaîtront.
+1. **The capture images.** The extension creates 4 `R8` images with linear tiling, in CPU-visible memory (cached and "coherent" here). It hands them to Godot through `texture_create_from_extension()`, and Godot places the barriers itself.
+2. **The capture.** On each capture, on the render thread, a compute shader reads the viewport texture and writes an **NV12** frame at 720p (BT.709, limited range). It is recorded into Godot's frame.
+3. **The readback.** A separate thread copies the NV12 frame (1.4 MB) once Godot has waited for the fence of the frame that wrote it (`frame_queue_size` + 1 frames later). The render thread never waits.
+4. **The control.** Internal `_probe_*` functions of the singleton drive the prototype from the measurement scene (`gpudirect` mode). They are not part of the public API and will be removed.
 
-## Mesures (Godot 4.6.3 et 4.7.2, Forward+, 1280×720 → NV12 720p)
+## Measurements (Godot 4.6.3 and 4.7.2, Forward+, 1280×720 → NV12 720p)
 
-Même machine qu'en V0 (Xeon 2,1 GHz, 4 cœurs, llvmpipe). Scène `light`, sans limite de fps : le jeu tourne vers 37 i/s, et la capture à 30 i/s prend presque chaque frame. 3 cycles de 25 s sans capture puis 25 s avec.
+Same machine as in V0 (Xeon 2.1 GHz, 4 cores, llvmpipe). `light` scene, no fps limit: the game runs at about 37 fps, and capturing at 30 fps takes almost every frame. 3 cycles of 25 s without capture then 25 s with.
 
-### Coût sur le thread de rendu, mesuré par l'extension
+### Cost on the render thread, measured by the extension
 
-Le thread de rendu est ici le thread principal (mode par défaut). Les valeurs sont en µs, sur 3 phases de capture par version.
+The render thread is the main thread here (default mode). Values are in µs, over 3 capture phases per version.
 
 | | 4.6.3 | 4.7.2 |
 |---|---|---|
-| Par capture : moyenne | 24,1 / 24,1 / 25,7 | 25,4 / 26,3 / 23,4 |
-| Par capture : p95 | 37,0 / 32,0 / 33,0 | 36,7 / 38,4 / 32,9 |
-| Par capture : maximum | 325 / 537 / 390 | 274 / 2 456 / 320 |
-| Par frame, capture active (moyenne) | 22,0 / 21,6 / 24,6 | 23,1 / 23,8 / 22,0 |
-| Captures, images perdues | 2 464, **0** | 2 461, **0** |
+| Per capture: mean | 24.1 / 24.1 / 25.7 | 25.4 / 26.3 / 23.4 |
+| Per capture: p95 | 37.0 / 32.0 / 33.0 | 36.7 / 38.4 / 32.9 |
+| Per capture: maximum | 325 / 537 / 390 | 274 / 2,456 / 320 |
+| Per frame, capture active (mean) | 22.0 / 21.6 / 24.6 | 23.1 / 23.8 / 22.0 |
+| Captures, frames lost | 2,464, **0** | 2,461, **0** |
 
-Le maximum de 2,5 ms est un cas isolé sur environ 2 500 captures (préemption du thread dans le conteneur, à revoir sur une vraie machine).
+The 2.5 ms maximum is an isolated case out of about 2,500 captures (thread preemption in the container, to be rechecked on a real machine).
 
 ### Projection
 
-| Jeu | Capture | Moyenne par frame | p95 par frame |
+| Game | Capture | Mean per frame | p95 per frame |
 |---|---|---|---|
-| 60 i/s | 30 i/s (une frame sur deux) | **≈ 12 µs** | ≈ 35 µs |
-| 30 i/s | 30 i/s (chaque frame) | ≈ 25 µs | ≈ 35 µs |
+| 60 fps | 30 fps (one frame in two) | **≈ 12 µs** | ≈ 35 µs |
+| 30 fps | 30 fps (every frame) | ≈ 25 µs | ≈ 35 µs |
 | Budget | | **100 µs** | |
-| Rappel V0 (lecture de Godot, cas réel) | | ≈ 330 µs | ≈ 700 µs |
+| V0 for reference (Godot's readback, real case) | | ≈ 330 µs | ≈ 700 µs |
 
-### Hors du thread de rendu
+### Off the render thread
 
-- **Lecture de l'image NV12** par le thread à part : 240 à 270 µs en moyenne (p95 315 à 355 µs) pour 1,4 Mo. Elle ne touche pas le jeu.
-- **Initialisation** au premier `start()` : **77 à 103 ms** sur le thread de rendu, presque toute dans la compilation du shader (GLSL vers SPIR-V) et la création du pipeline par llvmpipe. Un redémarrage dans la même session coûte 3 à 4 ms.
+- **Readback of the NV12 frame** by the separate thread: 240 to 270 µs on average (p95 315 to 355 µs) for 1.4 MB. It does not affect the game.
+- **Initialisation** on the first `start()`: **77 to 103 ms** on the render thread, almost all of it in shader compilation (GLSL to SPIR-V) and pipeline creation by llvmpipe. A restart within the same session costs 3 to 4 ms.
 
-### Thread de rendu séparé
+### Separate render thread
 
-Avec `--render-thread separate`, sur 4.6.3 et 4.7.2 : 350 à 360 captures par phase, aucune perdue, 22 à 26 µs par capture sur le thread de rendu.
+With `--render-thread separate`, on 4.6.3 and 4.7.2: 350 to 360 captures per phase, none lost, 22 to 26 µs per capture on the render thread.
 
-Un premier essai a montré que Godot émet alors `frame_post_draw` sur le **thread principal**. Le prototype appelait donc le `RenderingDevice` depuis le mauvais thread : Godot refusait, et le module s'est désactivé proprement avec son avertissement unique. C'est corrigé : le travail passe au thread de rendu par `RenderingServer.call_on_render_thread()`.
+A first attempt showed that Godot then emits `frame_post_draw` on the **main thread**. The prototype was therefore calling the `RenderingDevice` from the wrong thread: Godot refused, and the module disabled itself cleanly with its single warning. This is fixed: the work is moved to the render thread through `RenderingServer.call_on_render_thread()`.
 
-### Validation Vulkan
+### Vulkan validation
 
-Avec `--gpu-validation` (couches de validation Khronos), sur 4.6.3 et 4.7.2, en arrêtant et relançant la capture : **aucune erreur**.
+With `--gpu-validation` (Khronos validation layers), on 4.6.3 and 4.7.2, stopping and restarting the capture: **no errors**.
 
-Avec un thread de rendu séparé, la fermeture signale des objets Vulkan non détruits, mais ils appartiennent à Godot. Godot échoue lui-même à finaliser son `RenderingDevice` dans ce mode (`finalize can only be called from the render thread`), y compris **sans** notre module. Aucune image du module n'y figure.
+With a separate render thread, shutdown reports undestroyed Vulkan objects, but they belong to Godot. Godot itself fails to finalise its `RenderingDevice` in this mode (`finalize can only be called from the render thread`), including **without** our module. None of the module's images appear in the list.
 
-### Tests headless
+### Headless tests
 
-`tests/run.sh` vérifie, sur 4.6.3 et 4.7.2 :
+`tests/run.sh` checks, on 4.6.3 and 4.7.2:
 
-- sans GPU (headless), `_probe_start()` répond `ERR_UNAVAILABLE` dès l'appel, avec **un seul** avertissement et aucune erreur ;
-- la capture ne redémarre pas dans la même session.
+- without a GPU (headless), `_probe_start()` returns `ERR_UNAVAILABLE` on the first call, with **a single** warning and no errors;
+- the capture does not restart within the same session.
 
-## Limites et suites
+## Limitations and next steps
 
-- **L'à-coup d'initialisation** (≈ 0,1 s ici, sans doute moins sur un vrai GPU) est contraire à la règle « ne jamais ralentir le jeu ». À corriger au ticket V4 : livrer le shader déjà compilé en SPIR-V (ou le compiler sur un thread à part), et créer les ressources sur plusieurs frames.
-- **Aucune barrière GPU → CPU.** Godot n'en offre pas. On s'appuie sur une mémoire « coherent » et sur l'attente de barrière de Godot. Les pilotes de bureau suivent cette pratique, mais la spécification Vulkan ne la garantit pas formellement. À vérifier sur NVIDIA, AMD et Intel.
-- **Le tuilage linéaire** en image de stockage `R8` doit être supporté par le GPU ; sinon le module est indisponible. C'est le cas de llvmpipe et des GPU de bureau courants, à vérifier sur Intel ancien.
-- **Le format.** La taille suit le rapport du viewport au démarrage, sans bandes noires. Un viewport redimensionné pendant la capture n'est pas encore géré (le shader étire l'image).
-- **Vulkan seulement.** Direct3D 12, le pilote par défaut des nouveaux projets Windows depuis Godot 4.6, n'est pas couvert : c'est la question Q5 du plan.
+- **The initialisation stutter** (≈ 0.1 s here, probably less on a real GPU) goes against the "never slow the game down" rule. To be fixed in ticket V4: ship the shader precompiled to SPIR-V (or compile it on a separate thread), and create the resources over several frames.
+- **No GPU → CPU barrier.** Godot does not offer one. We rely on "coherent" memory and on Godot's fence wait. Desktop drivers follow this practice, but the Vulkan specification does not formally guarantee it. To be checked on NVIDIA, AMD and Intel.
+- **Linear tiling** for an `R8` storage image must be supported by the GPU; otherwise the module is unavailable. This is the case for llvmpipe and common desktop GPUs, to be checked on older Intel.
+- **The format.** The size follows the viewport's aspect ratio at start, without black bars. A viewport resized during capture is not handled yet (the shader stretches the image).
+- **Vulkan only.** Direct3D 12, the default driver for new Windows projects since Godot 4.6, is not covered: this is question Q5 of the plan.
 
-## Reproduire
+## Reproduce
 
-Il faut un vrai GPU et l'extension compilée (`scons platform=linux target=template_debug`) :
+You need a real GPU and the compiled extension (`scons platform=linux target=template_debug`):
 
 ```bash
 Godot_v4.6.3-stable_linux.x86_64 --path . -- --mode=gpudirect --scene=full --objects=300 --out=/tmp/v2/gpudirect.csv
@@ -86,4 +86,4 @@ Godot_v4.6.3-stable_linux.x86_64 --path . -- --mode=gpudirect --scene=full --obj
 python3 tools/v0/analyze.py /tmp/v2/gpudirect.csv
 ```
 
-Les chiffres de l'extension sont dans `/tmp/v2/gpudirect.json` (clé `gpudirect`), et l'image capturée dans `/tmp/v2/v2_gpudirect_sample.png`. Sur un vrai GPU, la différence avec et sans capture donne aussi le coût total.
+The extension's figures are in `/tmp/v2/gpudirect.json` (key `gpudirect`), and the captured frame in `/tmp/v2/v2_gpudirect_sample.png`. On a real GPU, the difference with and without capture also gives the total cost.

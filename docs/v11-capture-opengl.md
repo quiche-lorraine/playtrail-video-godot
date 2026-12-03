@@ -1,35 +1,35 @@
-# V11 — Capture Compatibility (OpenGL)
+# V11 — Compatibility capture (OpenGL)
 
-Le rendu Compatibility n'a pas de `RenderingDevice` : la capture passe par OpenGL 3.3 (`src/gl_capture.*`, classe `GlCapture`), sur le thread de rendu, avec le contexte de Godot.
+The Compatibility renderer has no `RenderingDevice`: capture goes through OpenGL 3.3 (`src/gl_capture.*`, class `GlCapture`), on the render thread, with Godot's context.
 
-## Fonctionnement
+## How it works
 
-1. **Sur le thread de rendu, à chaque capture :**
-   - copie réduite (`glBlitFramebuffer`) de la texture du viewport vers notre tampon d'image à la taille de sortie ;
-   - `glReadPixels` vers un *pixel buffer object*, ce qui est asynchrone ;
-   - pose d'une barrière (`glFenceSync`).
+1. **On the render thread, on each capture:**
+   - downscaled copy (`glBlitFramebuffer`) of the viewport texture into our framebuffer at the output size;
+   - `glReadPixels` into a *pixel buffer object*, which is asynchronous;
+   - placing a fence (`glFenceSync`).
 
-   Godot ne voit rien changer : son état OpenGL (tampons d'image liés, tampon de lecture, alignement, texture et *renderbuffer* liés, test de ciseaux) est enregistré avant et rétabli après.
-2. **À une frame suivante**, si la barrière est passée (vérifié avec un délai nul, sans attente), le tampon est mappé en lecture.
-3. **Le thread de lecture** convertit les pixels RGBA en NV12 (BT.709, plage limitée, calcul entier), avec les bandes noires, et passe l'image à l'encodeur.
-4. **La frame suivante** démappe le tampon et le remet en service.
+   Godot sees no change: its OpenGL state (bound framebuffers, read buffer, alignment, bound texture and *renderbuffer*, scissor test) is saved before and restored after.
+2. **On a later frame**, if the fence has passed (checked with a zero timeout, without waiting), the buffer is mapped for reading.
+3. **The reader thread** converts the RGBA pixels to NV12 (BT.709, limited range, integer arithmetic), with the black bars, and passes the frame to the encoder.
+4. **The next frame** unmaps the buffer and puts it back into service.
 
-Les fonctions OpenGL sont chargées à l'exécution depuis le contexte courant (GLX ou EGL sous Linux, `opengl32.dll` sous Windows). Les quelques constantes nécessaires sont déclarées dans `src/gl_api.h`, sans en-tête ni bibliothèque à lier.
+The OpenGL functions are loaded at run time from the current context (GLX or EGL on Linux, `opengl32.dll` on Windows). The few constants needed are declared in `src/gl_api.h`, with no header or library to link.
 
-Seul le pilote `opengl3` (OpenGL de bureau) est accepté ; `opengl3_es` et `opengl3_angle` répondent « indisponible ».
+Only the `opengl3` driver (desktop OpenGL) is accepted; `opengl3_es` and `opengl3_angle` report "unavailable".
 
-## Vérifié (Godot 4.6.3 et 4.7.2, Mesa llvmpipe sous Xvfb)
+## Verified (Godot 4.6.3 and 4.7.2, Mesa llvmpipe under Xvfb)
 
-- **Pipeline complet** (`tools/v11/gl_clip.gd`, scène figée) : capture OpenGL, encodeur de test, MP4. Aucune image perdue, aucune erreur.
-- **Sens et couleurs.** La dernière image du clip, comparée à la capture d'écran de Godot (`get_image()`), donne un **PSNR de 36,7 dB**, contre 39,2 dB pour Vulkan, où la conversion se fait sur le GPU en flottants. Un premier essai a montré que Godot range les textures de viewport en Compatibility ligne du haut en premier : la copie n'inverse donc pas l'image.
-- **Sans OpenGL** (headless, ou un autre pilote) : `UNAVAILABLE`, avec la raison.
+- **Full pipeline** (`tools/v11/gl_clip.gd`, frozen scene): OpenGL capture, test encoder, MP4. No frames lost, no errors.
+- **Orientation and colours.** The last frame of the clip, compared with Godot's screen capture (`get_image()`), gives a **PSNR of 36.7 dB**, against 39.2 dB for Vulkan, where the conversion is done on the GPU in floating point. A first attempt showed that in Compatibility, Godot stores viewport textures top row first: the copy therefore does not flip the image.
+- **Without OpenGL** (headless, or another driver): `UNAVAILABLE`, with the reason.
 
-## Ce qui n'a pas pu être mesuré ici
+## What could not be measured here
 
-Avec llvmpipe, OpenGL est rendu par le CPU : la copie et la lecture s'exécutent sur le thread de rendu lui-même. Le coût relevé, environ 3 ms par frame, est donc celui du pilote logiciel, pas celui du module. Sur un vrai GPU, `glReadPixels` vers un *pixel buffer object* rend la main tout de suite, et la copie est faite par le GPU. **La mesure du coût sur une vraie machine reste à faire** avant de considérer ce chemin comme tenant le budget, comme pour Vulkan.
+With llvmpipe, OpenGL is rendered by the CPU: the copy and the readback run on the render thread itself. The cost observed, about 3 ms per frame, is therefore that of the software driver, not that of the module. On a real GPU, `glReadPixels` into a *pixel buffer object* returns immediately, and the copy is done by the GPU. **The cost measurement on a real machine is still to be done** before this path can be considered within budget, as for Vulkan.
 
-Autres limites connues :
+Other known limitations:
 
-- **Conversion sur le CPU.** Le passage en NV12 coûte environ 4 ms par image sur le thread de lecture (ici), soit environ 12 % d'un cœur à 30 i/s. Un shader de conversion sur le GPU le supprimerait ; à décider après la mesure.
-- **Taille du viewport.** Lue avec `glGetTexLevelParameteriv`, qui n'existe qu'en OpenGL de bureau.
-- **Thread de rendu séparé.** Non testé avec Compatibility.
+- **Conversion on the CPU.** Converting to NV12 costs about 4 ms per frame on the reader thread (here), i.e. about 12% of a core at 30 fps. A conversion shader on the GPU would remove it; to be decided after the measurement.
+- **Viewport size.** Read with `glGetTexLevelParameteriv`, which only exists in desktop OpenGL.
+- **Separate render thread.** Not tested with Compatibility.

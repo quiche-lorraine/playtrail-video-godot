@@ -1,49 +1,49 @@
-# Intégrer le module dans un jeu
+# Integrating the module into a game
 
-## 1. Copier l'addon
+## 1. Copy the addon
 
-Copier `addons/playtrail_video/` (avec `bin/`, tiré de l'archive de release) dans le projet. Rien d'autre à activer : l'extension se charge au lancement et enregistre le singleton `PlaytrailVideo`.
+Copy `addons/playtrail_video/` (with `bin/`, taken from the release archive) into the project. Nothing else to enable: the extension loads at startup and registers the `PlaytrailVideo` singleton.
 
-À la **toute première** ouverture du projet dans l'éditeur après l'ajout, l'éditeur peut planter en se fermant. C'est un défaut de Godot avec toute GDExtension, qui ne touche pas le jeu : voir `docs/developpement.md`.
+On the **very first** opening of the project in the editor after adding it, the editor may crash while closing. This is a Godot defect that affects any GDExtension and does not affect the game: see `docs/development.md`.
 
-## 2. Deux préréglages d'export
+## 2. Two export presets
 
-Dans *Projet > Exporter*, pour chaque plateforme :
+In *Project > Export*, for each platform:
 
-| Préréglage | Étiquettes de fonctionnalité (*Features*) | Filtre d'export (*Resources > Filters to exclude*) |
+| Preset | Feature tags (*Features*) | Export filter (*Resources > Filters to exclude*) |
 |---|---|---|
-| **Playtest** | `playtest` | (rien) |
-| **Release** | (rien) | `addons/playtrail_video/*` |
+| **Playtest** | `playtest` | (none) |
+| **Release** | (none) | `addons/playtrail_video/*` |
 
-- Le build **Playtest** contient le module et l'étiquette `playtest` : le module accepte de démarrer.
-- Le build **Release** ne contient ni le `.gdextension` ni les bibliothèques : **le jeu publié ne contient aucun code natif du module**, et `Engine.has_singleton("PlaytrailVideo")` y vaut `false`.
+- The **Playtest** build contains the module and the `playtest` tag: the module agrees to start.
+- The **Release** build contains neither the `.gdextension` nor the libraries: **the published game contains no native code from the module**, and `Engine.has_singleton("PlaytrailVideo")` is `false` there.
 
-**Vérifier un build Release** :
+**Checking a Release build**:
 
-- aucun fichier `libplaytrail_video.*` ne doit se trouver à côté de l'exécutable (Godot y copie les bibliothèques des GDExtension exportées) :
+- no `libplaytrail_video.*` file must be next to the executable (Godot copies the libraries of exported GDExtensions there):
 
   ```bash
   ls build/release/ | grep -i playtrail_video
   ```
 
-  La commande ne doit rien afficher.
-- dans le jeu exporté, `Engine.has_singleton("PlaytrailVideo")` doit valoir `false`.
+  The command must print nothing.
+- in the exported game, `Engine.has_singleton("PlaytrailVideo")` must be `false`.
 
-## 3. Avec Playtrail
+## 3. With Playtrail
 
-Rien d'autre à faire : le SDK Playtrail (à partir de la version qui suit la 0.13.0) détecte le module et n'appelle `start()` que si les trois conditions sont réunies.
+Nothing else to do: the Playtrail SDK (from the release after 0.13.0) detects the module and only calls `start()` if all three conditions are met.
 
-1. Le build est un build de playtest.
-2. Le studio a activé la vidéo pour ce playtest, dans le dashboard (durée des clips, déclencheurs).
-3. Le testeur est identifié et a accepté la vidéo.
+1. The build is a playtest build.
+2. The studio has enabled video for this playtest, in the dashboard (clip duration, triggers).
+3. The tester is identified and has accepted video.
 
-Le SDK appelle `save_clip()` à l'ouverture du formulaire F8 (le clip ne part que si le retour est envoyé) et à la première occurrence d'une erreur (au plus un clip par durée de clip) ; il utilise les segments si le studio les a demandés. Il envoie les clips à la plateforme, puis les efface. Un crash ne donne pas de clip : le processus s'arrête avant que le module écrive ; seuls les segments gardent la fin d'une session interrompue.
+The SDK calls `save_clip()` when the F8 form opens (the clip is only sent if the feedback is submitted) and on the first occurrence of an error (at most one clip per clip duration); it uses segments if the studio asked for them. It sends the clips to the platform, then deletes them. A crash produces no clip: the process stops before the module writes; only segments keep the end of an interrupted session.
 
-Le studio regarde les clips sur la page de la session (chacun à sa place dans la frise) et sur la page du retour. Le format des échanges est dans le contrat de données de la plateforme (`quiche-lorraine/playtrail`, `docs/contrat-de-donnees.md`, section 10) ; la proposition d'origine, validée le 2 décembre 2026, reste dans `docs/propositions/contrat-video.md`.
+The studio watches the clips on the session page (each in its place on the timeline) and on the feedback page. The exchange format between the SDK and the platform is documented by the Playtrail platform.
 
-## 4. Sans Playtrail
+## 4. Without Playtrail
 
-L'API est décrite dans `docs/api.md`. L'essentiel :
+The API is described in `docs/api.md`. The essentials:
 
 ```gdscript
 var video: Object = null
@@ -52,26 +52,26 @@ func _ready() -> void:
     if Engine.has_singleton("PlaytrailVideo"):
         video = Engine.get_singleton("PlaytrailVideo")
         video.clip_saved.connect(func(path: String, info: Dictionary) -> void: print("clip: ", path))
-        video.start() # refusé sans l'étiquette "playtest", et dans l'éditeur
+        video.start() # refused without the "playtest" tag, and in the editor
 
 func _on_bug_reported() -> void:
     if video and video.is_available():
         video.save_clip(20.0, "bug")
 ```
 
-C'est le jeu qui envoie les fichiers et qui les efface : le module n'envoie rien sur le réseau.
+The game sends the files and deletes them: the module sends nothing over the network.
 
-La scène `demo/clip_demo/` montre l'usage complet (F8). Dans un build de debug, `godot --path . -- --test-encoder` la fait tourner avec l'encodeur de test interne, en attendant les vrais encodeurs.
+The `demo/clip_demo/` scene shows the complete usage (F8). In a debug build, `godot --path . -- --test-encoder` runs it with the internal test encoder (useful on a machine without a supported GPU or encoder).
 
-## 5. Ce qui marche aujourd'hui
+## 5. What works today
 
 | | Windows x86_64 | Linux x86_64 |
 |---|---|---|
-| Capture Vulkan (Forward+, Mobile) | oui | oui |
-| Capture Direct3D 12 | oui (vérifiée en CI sur WARP, à tester sur un vrai GPU) | — |
-| Capture Compatibility (OpenGL de bureau) | oui | oui |
-| Encodeur H.264 | Media Foundation : logiciel vérifié en CI, clip vérifié sur une machine NVIDIA ; AMD et Intel à tester | VA-API (Intel, AMD) : écrit, à tester sur du matériel ; indisponible sur NVIDIA |
+| Vulkan capture (Forward+, Mobile) | yes | yes |
+| Direct3D 12 capture | yes (verified in CI on WARP and on an NVIDIA GPU) | — |
+| Compatibility capture (desktop OpenGL) | yes | yes |
+| H.264 encoder | Media Foundation: software encoder verified in CI, clip verified on an NVIDIA machine; AMD and Intel to be tested | VA-API (Intel, AMD): written, to be tested on hardware; unavailable on NVIDIA |
 
-Sous Linux, sans VA-API qui encode le H.264 (pas de libva, GPU NVIDIA, machine sans GPU), le module répond `STATUS_UNAVAILABLE` avec la raison : il ne fait rien, sans erreur. Sous Windows, il répond aussi `STATUS_UNAVAILABLE` sur une édition « N » sans Media Foundation.
+On Linux, without VA-API able to encode H.264 (no libva, NVIDIA GPU, machine without a GPU), the module reports `STATUS_UNAVAILABLE` with the reason: it does nothing, without error. On Windows, it also reports `STATUS_UNAVAILABLE` on an "N" edition without Media Foundation.
 
-Sous Windows, le module enregistre avec les trois pilotes de rendu de Godot : Direct3D 12 (par défaut des nouveaux projets depuis Godot 4.6), Vulkan et OpenGL (Compatibility).
+On Windows, the module records with all three of Godot's rendering drivers: Direct3D 12 (the default for new projects since Godot 4.6), Vulkan and OpenGL (Compatibility).

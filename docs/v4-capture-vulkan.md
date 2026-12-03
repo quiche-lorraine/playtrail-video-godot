@@ -1,81 +1,81 @@
-# V4 — Capture Vulkan
+# V4 — Vulkan capture
 
-La capture directe validée par le prototype V2 devient le composant définitif (`src/gpu_capture.*`, classe `VulkanCapture`, devenue `GpuCapture` en V6). Le principe est décrit dans `docs/architecture.md` §3.1 ; ce ticket ajoute :
+The direct capture validated by the V2 prototype becomes the final component (`src/gpu_capture.*`, class `VulkanCapture`, renamed `GpuCapture` in V6). The principle is described in `docs/architecture.md` §3.1; this ticket adds:
 
-- **Aucun à-coup au démarrage.** Les images de capture, la compilation du shader (GLSL vers SPIR-V) et la création du pipeline se font sur un **thread de construction**. Les fonctions `RenderingDevice` concernées sont protégées par un verrou dans Godot, pas réservées au thread de rendu. Le thread de rendu ne fait que de petites étapes : lire les identifiants Vulkan au départ, vérifier que la construction est finie, puis confier les images à Godot.
-- **Taille fixe et bandes noires.** La taille de sortie est fixée au démarrage, car un encodeur ne peut pas en changer. Si le viewport change de taille ou de proportions, l'image garde ses proportions dans la sortie, avec des bandes noires. Le décalage reste pair pour que la couleur (sous-échantillonnée 2×2) reste alignée.
-- **Un « puits » d'images.** Le thread de lecture passe chaque image NV12 au puits directement depuis la mémoire GPU, sans copie intermédiaire. Le puits sera l'encodeur (V5, V8).
-- **Pause.** En pause (garde-fou de performance, V9), plus rien n'est capturé.
-- **Fonctions de test.** Les fonctions internes `_probe_*` de V2 sont retirées. Un backend interne « capture seule » (`_test_use_capture_backend()`) passe par l'API publique (`start()`, `stop()`) ; il compte les images au lieu de les encoder.
+- **No stutter at start.** The capture images, shader compilation (GLSL to SPIR-V) and pipeline creation happen on a **build thread**. The `RenderingDevice` functions involved are protected by a lock in Godot, not reserved for the render thread. The render thread only does small steps: read the Vulkan handles at the start, check that the build is finished, then hand the images to Godot.
+- **Fixed size and black bars.** The output size is fixed at start, because an encoder cannot change it. If the viewport changes size or aspect ratio, the image keeps its proportions in the output, with black bars. The offset stays even so that the colour (2×2 subsampled) stays aligned.
+- **A frame "sink".** The reader thread passes each NV12 frame to the sink directly from GPU memory, without an intermediate copy. The sink will be the encoder (V5, V8).
+- **Pause.** While paused (performance safeguard, V9), nothing is captured any more.
+- **Test functions.** The internal `_probe_*` functions from V2 are removed. An internal "capture only" backend (`_test_use_capture_backend()`) goes through the public API (`start()`, `stop()`); it counts frames instead of encoding them.
 
-## Mesures
+## Measurements
 
-Machine et protocole de V0 et V2 : conteneur sans GPU (llvmpipe), Xeon 2,1 GHz, scène `light`, capture à 30 i/s sur un jeu à environ 37 i/s, 3 cycles de 25 s. Les chiffres sont **mesurés par l'extension** : le temps passé sur le thread de rendu, qui est le thread principal en mode par défaut.
+Machine and protocol from V0 and V2: container without a GPU (llvmpipe), Xeon 2.1 GHz, `light` scene, capture at 30 fps on a game at about 37 fps, 3 cycles of 25 s. The figures are **measured by the extension**: the time spent on the render thread, which is the main thread in default mode.
 
-### Thread de rendu (µs, trois phases de capture par version)
+### Render thread (µs, three capture phases per version)
 
 | | 4.6.3 | 4.7.2 |
 |---|---|---|
-| Par capture : moyenne | 19,4 / 18,7 / 19,8 | 20,8 / 18,4 / 17,0 |
-| Par capture : p95 | 32,0 / 27,3 / 29,3 | 34,8 / 33,1 / 27,1 |
-| Toute frame, démarrage compris : maximum | 373 / 141 / 261 | 350 / 362 / 257 |
-| Frames de démarrage : maximum | 171 / 114 / 77 | 176 / 188 / 202 |
-| Images capturées / perdues | 2 488 / **0** | 2 507 / **0** |
+| Per capture: mean | 19.4 / 18.7 / 19.8 | 20.8 / 18.4 / 17.0 |
+| Per capture: p95 | 32.0 / 27.3 / 29.3 | 34.8 / 33.1 / 27.1 |
+| Any frame, start included: maximum | 373 / 141 / 261 | 350 / 362 / 257 |
+| Start frames: maximum | 171 / 114 / 77 | 176 / 188 / 202 |
+| Frames captured / lost | 2,488 / **0** | 2,507 / **0** |
 
-### Projection pour un jeu à 60 i/s capturé à 30 i/s
+### Projection for a game at 60 fps captured at 30 fps
 
-| | Moyenne par frame | p95 par frame | Pire frame |
+| | Mean per frame | p95 per frame | Worst frame |
 |---|---|---|---|
-| V4 | **≈ 10 µs** | ≈ 35 µs | ≈ 0,4 ms |
+| V4 | **≈ 10 µs** | ≈ 35 µs | ≈ 0.4 ms |
 | Budget | 100 µs | | |
-| V2 (prototype) | ≈ 12 µs | ≈ 35 µs | **77 à 103 ms au démarrage** |
-| V0 (lecture de Godot, cas réel) | ≈ 330 µs | ≈ 700 µs | |
+| V2 (prototype) | ≈ 12 µs | ≈ 35 µs | **77 to 103 ms at start** |
+| V0 (Godot's readback, real case) | ≈ 330 µs | ≈ 700 µs | |
 
-### Hors du thread de rendu
+### Off the render thread
 
-- **Construction** (thread à part) : 85 à 120 ms au premier démarrage, presque tout en compilation du shader et du pipeline par llvmpipe ; 3 à 26 ms aux redémarrages suivants (cache de shaders de Godot).
-- **Passage d'une image au puits** : 17 à 21 µs en moyenne. Le puits de test lit un octet sur 256 ; c'est l'encodeur qui en fera le vrai travail.
+- **Build** (separate thread): 85 to 120 ms on the first start, almost all of it shader and pipeline compilation by llvmpipe; 3 to 26 ms on later restarts (Godot's shader cache).
+- **Passing a frame to the sink**: 17 to 21 µs on average. The test sink reads one byte in 256; the encoder will do the real work on it.
 
-### Vrai GPU : Windows, NVIDIA (2 décembre 2026)
+### Real GPU: Windows, NVIDIA (2 December 2026)
 
-Machine d'un membre de l'équipe : **GeForce RTX 5060 Ti** (Vulkan 1.4.357), Ryzen 7 5800X, Windows 11 (10.0.26200), Godot 4.6.3 officiel, scène `full` avec 300 objets, jeu plafonné à 60 i/s, capture à 30 i/s, 3 cycles de 10 s (+ 2 s de chauffe). Les trois phases sont données dans l'ordre.
+A team member's machine: **GeForce RTX 5060 Ti** (Vulkan 1.4.357), Ryzen 7 5800X, Windows 11 (10.0.26200), official Godot 4.6.3, `full` scene with 300 objects, game capped at 60 fps, capture at 30 fps, 3 cycles of 10 s (+ 2 s of warm-up). The three phases are given in order.
 
-| Thread de rendu (µs) | Valeurs |
+| Render thread (µs) | Values |
 |---|---|
-| Toute frame : moyenne | **3,4 / 3,4 / 3,4** |
-| Toute frame : p95 | 7,4 / 7,7 / 7,4 |
-| Par capture : moyenne | 6,0 / 6,3 / 6,2 |
-| Par capture : p95 | 8,1 / 8,1 / 7,8 |
-| Pire frame, démarrage compris | 128 / 51 / 61 |
-| Images capturées / perdues | 358, 359, 360 / **0** |
+| Any frame: mean | **3.4 / 3.4 / 3.4** |
+| Any frame: p95 | 7.4 / 7.7 / 7.4 |
+| Per capture: mean | 6.0 / 6.3 / 6.2 |
+| Per capture: p95 | 8.1 / 8.1 / 7.8 |
+| Worst frame, start included | 128 / 51 / 61 |
+| Frames captured / lost | 358, 359, 360 / **0** |
 
-- Le module coûte **3,4 µs par frame en moyenne**, soit 3 % du budget de 100 µs, et trois fois moins que sous llvmpipe. Les 128 µs ne se produisent qu'une fois, au tout premier démarrage.
-- **Thread principal** : aucun écart mesurable. Avec la capture, une frame prend en moyenne 1,09 ms, contre 1,15 ms sans (± 0,006 ms) : la différence est du bruit. Les premières frames après chaque `start()` (1,2 à 1,5 ms) sont les mêmes que les autres : **pas d'à-coup au démarrage**.
-- **Construction** (thread à part) : 63 ms au premier démarrage, puis 2 à 4 ms grâce au cache de shaders.
-- **Passage au puits** (thread de lecture) : 12 à 13 µs en moyenne.
-- La mémoire des images de capture est **cohérente et en cache** sur ce pilote : la lecture par le CPU est rapide, sans vidage de cache à faire.
-- Pour comparer : une simple copie de 3,7 Mo (une image RGBA 720p) prend 607 µs sur ce processeur. C'est l'ordre de grandeur que le chemin de V0 aurait coûté.
+- The module costs **3.4 µs per frame on average**, i.e. 3% of the 100 µs budget, and three times less than under llvmpipe. The 128 µs only happens once, on the very first start.
+- **Main thread**: no measurable difference. With capture, a frame takes 1.09 ms on average, against 1.15 ms without (± 0.006 ms): the difference is noise. The first frames after each `start()` (1.2 to 1.5 ms) are the same as the others: **no stutter at start**.
+- **Build** (separate thread): 63 ms on the first start, then 2 to 4 ms thanks to the shader cache.
+- **Passing to the sink** (reader thread): 12 to 13 µs on average.
+- The memory of the capture images is **coherent and cached** on this driver: CPU reads are fast, with no cache flush needed.
+- For comparison: a simple copy of 3.7 MB (one 720p RGBA frame) takes 607 µs on this processor. That is the order of magnitude the V0 path would have cost.
 
-Non mesuré sur cette machine : la qualité de l'image (`--static=1`, PSNR) et le thread de rendu séparé.
+Not measured on this machine: image quality (`--static=1`, PSNR) and the separate render thread.
 
-### Thread de rendu séparé
+### Separate render thread
 
-Avec `--render-thread separate` : 354 à 360 captures par phase, aucune perdue, 15,6 à 21 µs par capture, et 0,2 ms au pire au démarrage.
+With `--render-thread separate`: 354 to 360 captures per phase, none lost, 15.6 to 21 µs per capture, and 0.2 ms at worst at start.
 
-### Qualité de l'image
+### Image quality
 
-Avec une scène figée (`--static=1`, scène `full`), l'image capturée est reconvertie en RGB et comparée à la capture de Godot (`get_image()`), mise à la même taille : **PSNR de 39,2 dB** sur 4.6.3 comme sur 4.7.2. L'écart restant tient au sous-échantillonnage de la couleur, propre au NV12.
+With a frozen scene (`--static=1`, `full` scene), the captured frame is converted back to RGB and compared with Godot's capture (`get_image()`), scaled to the same size: **PSNR of 39.2 dB** on both 4.6.3 and 4.7.2. The remaining difference comes from colour subsampling, inherent to NV12.
 
-### Bandes noires
+### Black bars
 
-Quand la fenêtre passe de 1280×720 à 800×800 pendant la capture (`--resize-mid=800x800`), le contenu devient une image de 720×720 centrée dans la sortie 1280×720, avec des bandes noires de chaque côté. Aucune erreur, aucune image perdue.
+When the window goes from 1280×720 to 800×800 during capture (`--resize-mid=800x800`), the content becomes a 720×720 image centred in the 1280×720 output, with black bars on each side. No errors, no frames lost.
 
-### Validation Vulkan
+### Vulkan validation
 
-`--gpu-validation`, sur 4.6.3 et 4.7.2, avec arrêt, relance et changement de taille : **aucune erreur**.
+`--gpu-validation`, on 4.6.3 and 4.7.2, with stop, restart and resize: **no errors**.
 
-## Reste à faire ailleurs
+## Left to do elsewhere
 
-- **Autres GPU.** Mesuré sur NVIDIA (ci-dessus). Restent AMD et Intel, et la qualité d'image (PSNR) sur un vrai GPU. Commande dans `docs/v2-prototype-gpu.md`, avec `--mode=gpudirect`.
-- **Barrière GPU → CPU.** Aucune image perdue ni erreur sur NVIDIA. Reste à vérifier sur les pilotes AMD et Intel.
-- **Fermeture pendant la construction.** Si le jeu quitte pendant les 0,1 s de construction, la fermeture attend la fin de la compilation du shader. L'interrompre ferait planter Godot.
+- **Other GPUs.** Measured on NVIDIA (above). AMD and Intel remain, as does image quality (PSNR) on a real GPU. Command in `docs/v2-prototype-gpu.md`, with `--mode=gpudirect`.
+- **GPU → CPU barrier.** No frames lost and no errors on NVIDIA. Still to be checked on AMD and Intel drivers.
+- **Shutdown during the build.** If the game quits during the 0.1 s of the build, shutdown waits for the shader compilation to finish. Interrupting it would crash Godot.

@@ -1,0 +1,54 @@
+name: Bug report
+description: Report a problem with the module
+labels: [bug]
+body:
+  - type: input
+    id: version
+    attributes:
+      label: Module version
+      description: The release you use (from the archive name or version.txt).
+    validations:
+      required: true
+  - type: input
+    id: godot
+    attributes:
+      label: Godot version
+      placeholder: 4.6.3
+    validations:
+      required: true
+  - type: dropdown
+    id: platform
+    attributes:
+      label: Platform
+      options: [Windows x86_64, Linux x86_64]
+    validations:
+      required: true
+  - type: dropdown
+    id: renderer
+    attributes:
+      label: Rendering driver
+      options: [Direct3D 12, Vulkan, OpenGL (Compatibility)]
+    validations:
+      required: true
+  - type: input
+    id: gpu
+    attributes:
+      label: GPU and driver
+      description: As shown by RenderingServer.get_video_adapter_name() and get_video_adapter_api_version().
+  - type: textarea
+    id: status
+    attributes:
+      label: Module status
+      description: The output of get_status(), get_status_reason() and, for a saved clip, the info dictionary of clip_saved (encoder, duration…).
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected and actual behaviour
+    validations:
+      required: true

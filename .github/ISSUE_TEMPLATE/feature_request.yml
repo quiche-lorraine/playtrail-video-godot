@@ -1,0 +1,23 @@
+name: Feature request or API change
+description: Propose a new feature, a new dependency or a change to the public API
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem
+      description: What you are trying to do, and why the module does not allow it today.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposal
+      description: For an API change, the methods, properties or signals you would add or change. For a new dependency, its licence.
+    validations:
+      required: true
+  - type: textarea
+    id: impact
+    attributes:
+      label: Impact on the game
+      description: Cost on the main thread and render thread, disk use, privacy (see AGENTS.md, rules 1 and 4).
