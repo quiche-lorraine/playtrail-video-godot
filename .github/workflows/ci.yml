@@ -82,7 +82,7 @@ jobs:
         with:
           persist-credentials: false
 
-      - uses: actions/download-artifact@v7
+      - uses: actions/download-artifact@v8
         with:
           name: lib-linux-template_debug
           path: addons/playtrail_video/bin/
@@ -136,7 +136,7 @@ jobs:
         with:
           persist-credentials: false
 
-      - uses: actions/download-artifact@v7
+      - uses: actions/download-artifact@v8
         with:
           name: lib-windows-template_debug
           path: addons/playtrail_video/bin/
@@ -195,7 +195,7 @@ jobs:
           git archive HEAD | tar -t | grep -q '^addons/playtrail_video/LICENSE$'
           git archive HEAD | tar -t | grep -q '^addons/playtrail_video/THIRD_PARTY_NOTICES.md$'
 
-      - uses: actions/download-artifact@v7
+      - uses: actions/download-artifact@v8
         with:
           pattern: lib-*
           path: libs/
@@ -235,14 +235,14 @@ jobs:
       contents: write
       pull-requests: write
     steps:
-      - uses: googleapis/release-please-action@v4
+      - uses: googleapis/release-please-action@v5
         id: release
         with:
           # A pull request opened with GITHUB_TOKEN starts no workflow: a
           # RELEASE_PLEASE_TOKEN secret, when set, lets the CI run on it.
           token: ${{ secrets.RELEASE_PLEASE_TOKEN || secrets.GITHUB_TOKEN }}
 
-      - uses: actions/download-artifact@v7
+      - uses: actions/download-artifact@v8
         if: steps.release.outputs.release_created == 'true'
         with:
           name: release-archive
