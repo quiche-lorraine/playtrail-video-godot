@@ -31,13 +31,15 @@ Dans *Projet > Exporter*, pour chaque plateforme :
 
 ## 3. Avec Playtrail
 
-Rien d'autre à faire : le SDK Playtrail détecte le module et n'appelle `start()` que si les trois conditions sont réunies.
+Rien d'autre à faire : le SDK Playtrail (à partir de la version qui suit la 0.13.0) détecte le module et n'appelle `start()` que si les trois conditions sont réunies.
 
 1. Le build est un build de playtest.
-2. Le studio a activé la vidéo pour ce playtest.
+2. Le studio a activé la vidéo pour ce playtest, dans le dashboard (durée des clips, déclencheurs).
 3. Le testeur est identifié et a accepté la vidéo.
 
-Le SDK appelle `save_clip()` sur F8, sur une erreur et sur un crash, envoie les clips, puis les efface. Ces appels côté SDK et plateforme sont des propositions en attente (`docs/propositions/contrat-video.md`).
+Le SDK appelle `save_clip()` à l'ouverture du formulaire F8 (le clip ne part que si le retour est envoyé) et à la première occurrence d'une erreur (au plus un clip par durée de clip) ; il utilise les segments si le studio les a demandés. Il envoie les clips à la plateforme, puis les efface. Un crash ne donne pas de clip : le processus s'arrête avant que le module écrive ; seuls les segments gardent la fin d'une session interrompue.
+
+Le studio regarde les clips sur la page de la session (chacun à sa place dans la frise) et sur la page du retour. Le format des échanges est dans le contrat de données de la plateforme (`quiche-lorraine/playtrail`, `docs/contrat-de-donnees.md`, section 10) ; la proposition d'origine, validée le 2 décembre 2026, reste dans `docs/propositions/contrat-video.md`.
 
 ## 4. Sans Playtrail
 
