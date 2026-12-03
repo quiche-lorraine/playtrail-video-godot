@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.1.1](https://github.com/quiche-lorraine/playtrail-video-godot/compare/v0.1.0...v0.1.1) (2026-12-03)
+
+
+### Bug Fixes
+
+* ship the godot-cpp license notice with the addon ([2fe5543](https://github.com/quiche-lorraine/playtrail-video-godot/commit/2fe554397f14d821a0aee3c43602b2830f72b1f4))
+
 ## 0.1.0 (2026-12-02)
 
 
